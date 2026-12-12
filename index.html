@@ -1,0 +1,2097 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cek Resi — Status Scan Keberangkatan</title>
+<script src="assets/xlsx.full.min.js"></script>
+<script src="assets/pdfjs/pdf.min.js"></script>
+<script src="assets/tesseract/tesseract.min.js"></script>
+<script>
+  try {
+    document.documentElement.dataset.theme = localStorage.getItem('cekresi-theme') || 'dark';
+  } catch {
+    document.documentElement.dataset.theme = 'dark';
+  }
+</script>
+<style>
+  :root{
+    color-scheme:dark;
+    --bg:#0f172a; --panel:#1e293b; --panel2:#334155; --border:#475569;
+    --text:#e2e8f0; --muted:#94a3b8; --accent:#38bdf8;
+    --green:#22c55e; --red:#ef4444; --yellow:#eab308;
+    --placeholder:#64748b; --focus-bg:#0a1322; --subtle-bg:rgba(15,23,42,.35);
+    --foot-bg:rgba(0,0,0,.2); --tab-hover:rgba(51,65,85,.45);
+    --drop-success:#86efac; --red-soft:#fca5a5; --green-soft:#86efac;
+    --yellow-soft:#fde047; --yellow-strong:#fde047; --stat-hover:#25364d;
+    --focus-row:rgba(56,189,248,.12); --danger-text:#fca5a5;
+  }
+  :root[data-theme="light"]{
+    color-scheme:light;
+    --bg:#f1f5f9; --panel:#ffffff; --panel2:#e2e8f0; --border:#cbd5e1;
+    --text:#1e293b; --muted:#64748b; --accent:#0284c7;
+    --green:#16a34a; --red:#dc2626; --yellow:#ca8a04;
+    --placeholder:#94a3b8; --focus-bg:#f8fafc; --subtle-bg:rgba(15,23,42,.025);
+    --foot-bg:rgba(15,23,42,.035); --tab-hover:rgba(15,23,42,.06);
+    --drop-success:#166534; --red-soft:#b91c1c; --green-soft:#166534;
+    --yellow-soft:#854d0e; --yellow-strong:#854d0e; --stat-hover:#e0f2fe;
+    --focus-row:rgba(2,132,199,.1); --danger-text:#b91c1c;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+       background:var(--bg);color:var(--text);padding:20px;line-height:1.5}
+  .container{max-width:1200px;margin:0 auto}
+
+  .header-row{display:flex;justify-content:space-between;align-items:flex-start;
+    margin-bottom:20px;gap:12px}
+  .header-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+  h1{font-size:22px;margin:0 0 4px}
+  .sub{color:var(--muted);margin:0;font-size:13px}
+
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+
+  .panel{background:var(--panel);border:1px solid var(--border);border-radius:12px;
+    overflow:hidden;display:flex;flex-direction:column}
+  .panel-head{display:flex;justify-content:space-between;align-items:center;
+    padding:12px 18px;border-bottom:1px solid var(--border);gap:8px;flex-wrap:wrap}
+  .panel-head h2{font-size:14px;margin:0;font-weight:700;display:flex;align-items:center;gap:8px}
+  .mode-select{background:var(--bg);color:var(--text);border:1px solid var(--border);
+    padding:5px 10px;border-radius:6px;font-size:11px;font-weight:600;
+    outline:none;cursor:pointer}
+  .mode-select:focus{border-color:var(--accent)}
+
+  textarea{width:100%;min-height:200px;resize:vertical;background:var(--bg);
+    color:var(--text);border:none;padding:14px 18px;font-family:"SF Mono",Consolas,monospace;
+    font-size:13px;line-height:1.6;outline:none}
+  textarea::placeholder{color:var(--placeholder)}
+  textarea:focus{background:var(--focus-bg)}
+
+  .txt-dropzone{display:flex;align-items:center;justify-content:center;gap:8px;
+    min-height:48px;margin:10px 18px 0;border:1.5px dashed var(--border);
+    border-radius:8px;background:var(--subtle-bg);color:var(--muted);
+    font-size:12px;font-weight:700;cursor:pointer;transition:.2s}
+  .txt-dropzone:hover,.txt-dropzone.drag{border-color:var(--accent);
+    background:rgba(56,189,248,.08);color:var(--text)}
+  .txt-dropzone.has-file{border-style:solid;border-color:var(--green);
+    background:rgba(34,197,94,.08);color:var(--drop-success)}
+
+  .panel-foot{display:flex;justify-content:space-between;align-items:center;
+    padding:10px 18px;border-top:1px solid var(--border);background:var(--foot-bg);
+    gap:8px;flex-wrap:wrap}
+  .panel-foot .count{font-size:12px;color:var(--muted)}
+  .panel-foot .count.has{color:var(--green);font-weight:600}
+
+  .skipped-details{border-top:1px solid var(--border);background:rgba(234,179,8,.06)}
+  .skipped-details summary{padding:10px 18px;font-size:12px;color:var(--yellow);
+    font-weight:700;cursor:pointer;user-select:none;list-style:none}
+  .skipped-details summary::-webkit-details-marker{display:none}
+  .skipped-details summary:hover{background:rgba(234,179,8,.1)}
+  .skipped-list{padding:0 18px 14px;max-height:150px;overflow-y:auto;
+    font-family:"SF Mono",Consolas,monospace;font-size:11px;
+    color:var(--muted);white-space:pre-wrap;word-break:break-all;line-height:1.7}
+
+  .dropzone{border:2px dashed var(--border);border-radius:8px;margin:14px 18px;
+    padding:32px 20px;text-align:center;cursor:pointer;transition:.2s;
+    display:flex;flex-direction:column;justify-content:center;align-items:center;
+    min-height:180px;gap:8px}
+  .dropzone:hover,.dropzone.drag{border-color:var(--accent);background:var(--panel2)}
+  .dropzone.has-file{border-style:solid;border-color:var(--green);
+    background:rgba(34,197,94,.08)}
+  .drop-icon{font-size:32px}
+  .dropzone>div:nth-child(2){font-size:14px;font-weight:600}
+  .drop-meta{font-size:12px !important;color:var(--muted) !important;font-weight:400 !important}
+
+  .excel-meta{padding:0 18px 14px;display:flex;flex-direction:column;gap:6px}
+  .excel-meta label{font-size:12px;color:var(--muted);font-weight:600}
+  .excel-meta select{background:var(--bg);color:var(--text);border:1px solid var(--border);
+    padding:9px 12px;border-radius:8px;font-size:13px;outline:none;cursor:pointer}
+  .excel-meta select:focus{border-color:var(--accent)}
+
+  .btn-main{width:100%;margin:20px 0 24px;padding:16px;background:var(--accent);
+    color:#0f172a;border:none;border-radius:10px;font-size:16px;font-weight:800;
+    cursor:pointer;transition:.2s;letter-spacing:.3px}
+  .btn-main:hover:not(:disabled){filter:brightness(1.1);transform:translateY(-1px)}
+  .btn-main:disabled{opacity:.35;cursor:not-allowed}
+
+  .btn-sm{background:transparent;color:var(--text);border:1px solid var(--border);
+    padding:6px 12px;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;
+    transition:.15s}
+  .btn-sm:hover{background:var(--panel2);border-color:var(--accent)}
+
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));
+    gap:12px;margin-bottom:16px}
+  .stat{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:16px}
+  .stat .num{font-size:28px;font-weight:800;line-height:1}
+  .stat .lbl{font-size:12px;color:var(--muted);margin-top:6px;font-weight:600}
+  .stat .sub-lbl{font-size:10px;color:var(--muted);margin-top:2px;opacity:.7}
+  .stat.green .num{color:var(--green)}
+  .stat.red .num{color:var(--red)}
+  .stat.yellow .num{color:var(--yellow)}
+
+  .progress-wrap{background:var(--panel);border:1px solid var(--border);
+    border-radius:10px;padding:16px 18px;margin-bottom:20px}
+  .progress-bar{height:10px;background:var(--bg);border-radius:5px;overflow:hidden;
+    border:1px solid var(--border);margin-bottom:8px}
+  .progress-fill{height:100%;background:linear-gradient(90deg,#22c55e,#38bdf8);
+    transition:width .5s ease;border-radius:4px}
+  .progress-text{font-size:13px;color:var(--muted);text-align:center;font-weight:600}
+
+  .panel.section-red{border-color:rgba(239,68,68,.5);
+    box-shadow:0 0 0 1px rgba(239,68,68,.15)}
+  .panel.section-green{border-color:rgba(34,197,94,.4)}
+  .panel.section-yellow{border-color:rgba(234,179,8,.4)}
+
+  .section-head{padding:16px 20px;display:flex;justify-content:space-between;
+    align-items:flex-start;gap:12px;border-bottom:1px solid var(--border);
+    flex-wrap:wrap}
+  .section-head h2{font-size:15px;margin:0 0 4px;font-weight:800}
+  .section-sub{font-size:12px;color:var(--muted)}
+  .badge{padding:2px 10px;border-radius:99px;font-size:12px;font-weight:800;
+    margin-left:6px;vertical-align:middle}
+  .badge.red{background:rgba(239,68,68,.2);color:var(--red-soft)}
+  .badge.green{background:rgba(34,197,94,.2);color:var(--green-soft)}
+  .badge.yellow{background:rgba(234,179,8,.2);color:var(--yellow-soft)}
+  .section-actions{display:flex;gap:8px;flex-shrink:0}
+
+  .list-wrap{padding:16px 20px;max-height:400px;overflow-y:auto}
+  .resi-list{display:flex;flex-wrap:wrap;gap:6px}
+  .resi-chip{background:var(--bg);border:1px solid var(--border);
+    padding:5px 10px;border-radius:6px;font-family:"SF Mono",Consolas,monospace;
+    font-size:12px;color:var(--text);transition:.15s;user-select:all}
+  .section-red .resi-chip{border-color:rgba(239,68,68,.4);background:rgba(239,68,68,.08)}
+  .section-green .resi-chip{border-color:rgba(34,197,94,.3)}
+  .section-yellow .resi-chip{border-color:rgba(234,179,8,.3);background:rgba(234,179,8,.08)}
+  .resi-chip:hover{background:var(--panel2)}
+
+  .success-panel{background:linear-gradient(135deg,rgba(34,197,94,.1),rgba(56,189,248,.05));
+    border:1px solid rgba(34,197,94,.4);padding:32px;text-align:center;margin-bottom:16px}
+  .success-icon{font-size:48px;margin-bottom:8px}
+  .success-title{font-size:18px;font-weight:800;color:var(--green);margin-bottom:4px}
+  .success-sub{font-size:13px;color:var(--muted)}
+
+  .dup-list{padding:16px 20px;display:flex;flex-direction:column;gap:14px}
+  .dup-head{font-size:12px;font-weight:700;color:var(--muted);margin-bottom:8px}
+  .chip{display:inline-block;background:var(--panel2);padding:4px 10px;
+    border-radius:6px;font-family:monospace;font-size:12px;margin:3px 4px 3px 0}
+  .chip small{color:var(--yellow);font-weight:800;margin-left:4px}
+
+  .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(80px);
+    display:flex;align-items:center;gap:12px;max-width:calc(100vw - 32px);
+    background:var(--green);color:#0f172a;padding:12px 16px;border-radius:8px;
+    font-weight:700;font-size:14px;opacity:0;transition:.3s;
+    box-shadow:0 8px 24px rgba(0,0,0,.4);z-index:999}
+  .toast.show{transform:translateX(-50%) translateY(0);opacity:1}
+  .toast-action{flex-shrink:0;background:rgba(15,23,42,.1);color:inherit;
+    border:1px solid rgba(15,23,42,.25);border-radius:5px;padding:5px 9px;
+    font:inherit;font-size:12px;cursor:pointer}
+  .toast-action:hover{background:rgba(15,23,42,.18)}
+
+  .tabs{display:flex;gap:8px;margin-bottom:18px;border-bottom:1px solid var(--border)}
+  .tab-btn{background:transparent;color:var(--muted);border:1px solid transparent;
+    border-bottom:0;padding:10px 16px;border-radius:8px 8px 0 0;font-size:13px;
+    font-weight:700;cursor:pointer}
+  .tab-btn:hover{color:var(--text);background:var(--tab-hover)}
+  .tab-btn.active{color:var(--accent);background:var(--panel);border-color:var(--border)}
+  .workspace-view[hidden]{display:none}
+  .pdf-intro{font-size:13px;color:var(--muted);margin:0 0 14px}
+  .pdf-dropzone{border:2px dashed var(--border);border-radius:10px;padding:24px;
+    text-align:center;cursor:pointer;transition:.2s;background:var(--subtle-bg)}
+  .pdf-dropzone:hover,.pdf-dropzone.drag{border-color:var(--accent);background:var(--panel2)}
+  .pdf-dropzone.busy{opacity:.7;cursor:progress}
+  .pdf-dropzone strong{display:block;color:var(--text);font-size:14px}
+  .pdf-dropzone span{display:block;color:var(--muted);font-size:12px;margin-top:5px}
+  .pdf-mode-control{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px}
+  .pdf-mode-control .btn-sm.active{color:var(--accent);border-color:var(--accent)}
+  .pdf-actions{display:flex;align-items:center;justify-content:space-between;
+    gap:10px;flex-wrap:wrap;margin-top:12px}
+  .pdf-status{font-size:12px;color:var(--muted);min-height:18px}
+  .pdf-stats{margin:16px 0}
+  .stat-filter{color:inherit;text-align:left;font:inherit;width:100%;cursor:pointer;
+    transition:border-color .15s,background .15s,transform .15s}
+  .stat-filter:hover{border-color:var(--accent);background:var(--stat-hover);transform:translateY(-2px)}
+  .stat-filter.active{border-color:var(--accent);box-shadow:0 0 0 1px rgba(56,189,248,.35)}
+  .stat-filter:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .anomaly-count{width:100%;min-height:90px;padding:16px;background:transparent;
+    color:var(--text);border:0;font:800 28px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    text-align:center;cursor:pointer;transition:color .15s,transform .15s}
+  .anomaly-count:hover{color:var(--accent);transform:scale(1.05)}
+  .anomaly-count:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .anomaly-count.active{text-decoration:underline;text-underline-offset:5px}
+  .anomaly-details{margin-bottom:16px;padding:16px 20px}
+  .anomaly-explanation{font-size:12px;color:var(--muted);margin:0 0 12px}
+  .pdf-filter-head{display:flex;align-items:center;justify-content:space-between;
+    flex-wrap:wrap;gap:8px}
+  .pdf-source-list{display:flex;flex-direction:column;align-items:flex-start;gap:4px;
+    min-width:180px}
+  .pdf-source-item{color:var(--muted);font-size:11px;overflow-wrap:anywhere}
+  .pdf-focus{background:var(--focus-row)}
+  .pdf-resi-button{font:inherit;color:var(--yellow-strong);background:rgba(234,179,8,.12);
+    border:1px solid rgba(234,179,8,.4);padding:3px 8px;border-radius:6px;
+    cursor:pointer;white-space:nowrap}
+  .pdf-resi-button:hover{background:rgba(234,179,8,.22)}
+  .pdf-delete-button{background:transparent;color:var(--red);border:1px solid var(--border);
+    padding:3px 7px;border-radius:5px;font-size:11px;font-weight:700;cursor:pointer}
+  .pdf-delete-button:hover{background:rgba(239,68,68,.1);border-color:var(--red)}
+  .pdf-source-item .pdf-delete-button{margin-left:6px;padding:0 6px}
+  .pdf-list-note{font-size:11px;color:var(--muted);margin:10px 12px}
+  .pdf-table-wrap{overflow:auto;max-height:520px}
+  .pdf-table{width:100%;border-collapse:collapse;font-size:12px;text-align:left}
+  .pdf-table th,.pdf-table td{padding:10px 12px;border-bottom:1px solid var(--border)}
+  .pdf-table th{position:sticky;top:0;background:var(--panel2);color:var(--muted);z-index:1}
+  .pdf-table td:first-child{color:var(--muted);width:48px}
+  .pdf-tracking{font-family:"SF Mono",Consolas,monospace;font-weight:700;
+    user-select:all;white-space:nowrap}
+  .pdf-source{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pdf-duplicate{display:inline-block;background:rgba(234,179,8,.2);color:var(--yellow-strong);
+    padding:2px 7px;border-radius:99px;font-size:10px;font-weight:800}
+  .pdf-empty{padding:24px;text-align:center;color:var(--muted);font-size:13px}
+  .pdf-errors{margin-top:12px;color:var(--danger-text);font-size:12px}
+  .pdf-errors ul{margin:6px 0;padding-left:20px}
+
+  @media(max-width:700px){
+    body{padding:14px}
+    .grid{grid-template-columns:1fr}
+    .stats{grid-template-columns:repeat(2,1fr)}
+    .stat .num{font-size:22px}
+    .tab-btn{flex:1;padding:9px 8px;font-size:12px}
+    .pdf-table{min-width:560px}
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="header-row">
+    <div>
+      <h1>📦 Cek Resi</h1>
+      <p class="sub">Cek resi mana yang <b>belum di-scan</b> di excel keberangkatan</p>
+    </div>
+    <div class="header-actions">
+      <button id="themeToggle" class="btn-sm" type="button" aria-label="Ganti ke mode terang">
+        ☀️ Mode Terang
+      </button>
+      <button id="resetBtn" class="btn-sm">🔄 Reset</button>
+    </div>
+  </div>
+
+  <div class="tabs" role="tablist" aria-label="Fitur Cek Resi">
+    <button id="checkerTab" class="tab-btn active" type="button" role="tab"
+      aria-controls="checkerView" aria-selected="true">📦 Cek Keberangkatan</button>
+    <button id="pdfTab" class="tab-btn" type="button" role="tab"
+      aria-controls="pdfView" aria-selected="false">📄 Baca PDF Resi</button>
+    <button id="serviceTab" class="tab-btn" type="button" role="tab"
+      aria-controls="serviceView" aria-selected="false">⚡ Pisah Kilat / Biasa</button>
+  </div>
+
+  <div id="checkerView" class="workspace-view" role="tabpanel" aria-labelledby="checkerTab">
+  <div class="grid">
+    <!-- PANEL A: Notepad -->
+    <div class="panel">
+      <div class="panel-head">
+        <h2>📝 Resi Hari Ini</h2>
+        <select id="extractMode" class="mode-select">
+          <option value="auto">Auto-detect</option>
+          <option value="line">Baris = Resi</option>
+        </select>
+      </div>
+      <div id="txtDropzone" class="txt-dropzone">
+        <span>📄 Drag & drop TXT/CSV/Excel di sini, atau klik</span>
+      </div>
+      <textarea id="notepadText" placeholder="Paste daftar resi dari notepad di sini...&#10;&#10;Format bebas, contoh:&#10;SPXID06380853880C&#10;1234567890123&#10;JP1234567890 - Budi&#10;ABC123XYZ"></textarea>
+      <details id="skippedDetails" class="skipped-details" style="display:none">
+        <summary>⚠️ <span id="skippedCount">0</span> baris tidak terdeteksi — lihat</summary>
+        <div id="skippedList" class="skipped-list"></div>
+      </details>
+      <div class="panel-foot">
+        <span class="count" id="notepadCount">0 resi terdeteksi</span>
+        <div>
+          <button class="btn-sm" id="uploadTxtBtn">📁 Upload TXT/CSV/Excel</button>
+          <input type="file" id="txtFile" accept=".txt,.csv,.xlsx,.xls" hidden>
+        </div>
+      </div>
+    </div>
+
+    <!-- PANEL B: Excel -->
+    <div class="panel">
+      <div class="panel-head">
+        <h2>📊 Excel Keberangkatan</h2>
+        <span style="font-size:11px;color:var(--muted)">yang sudah discan</span>
+      </div>
+      <div id="excelDropzone" class="dropzone">
+        <div class="drop-icon">📄</div>
+        <div>Drag & drop Excel di sini, atau klik</div>
+        <div class="drop-meta">.xlsx / .xls / .csv</div>
+        <input type="file" id="excelFile" accept=".xlsx,.xls,.csv" hidden>
+      </div>
+      <div class="excel-meta" id="excelMeta" style="display:none">
+        <label>Kolom resi:</label>
+        <select id="excelCol"></select>
+        <label>Kolom tanggal (opsional):</label>
+        <select id="excelDateCol"></select>
+      </div>
+    </div>
+  </div>
+
+  <button id="compareBtn" class="btn-main" disabled>Bandingkan →</button>
+
+  <div id="results"></div>
+  </div>
+
+  <section id="pdfView" class="workspace-view" role="tabpanel" aria-labelledby="pdfTab" hidden>
+    <p class="pdf-intro">Pilih mode <b>Ganti daftar</b> untuk mengganti hasil sebelumnya atau
+      <b>Tambah ke daftar</b> untuk menggabungkan hasil. Resi duplikat otomatis dilewati dan
+      hanya satu salinan yang disimpan. Pilih beberapa PDF sekaligus jika ingin memprosesnya
+      dalam satu unggahan.</p>
+    <div class="panel">
+      <div class="panel-head">
+        <h2>📄 Kumpulan PDF Resi</h2>
+        <span class="section-sub">Diproses lokal di browser</span>
+      </div>
+      <div id="pdfDropzone" class="pdf-dropzone">
+        <strong>Tarik PDF ke sini atau klik untuk memilih</strong>
+        <span>Bisa pilih banyak file PDF sekaligus</span>
+        <input id="pdfFiles" type="file" accept=".pdf,application/pdf" multiple hidden>
+      </div>
+      <div class="pdf-mode-control" aria-label="Mode unggah PDF">
+        <span class="section-sub">Mode unggah:</span>
+        <button class="btn-sm active" type="button" data-pdf-upload-mode="replace"
+          aria-pressed="true">Ganti daftar</button>
+        <button class="btn-sm" type="button" data-pdf-upload-mode="add"
+          aria-pressed="false">Tambah ke daftar</button>
+      </div>
+      <div class="panel-foot">
+        <span id="pdfTodayLabel" class="count"></span>
+        <div class="pdf-actions">
+          <span id="pdfStatus" class="pdf-status" aria-live="polite"></span>
+          <button id="copyPdfList" class="btn-sm" type="button" disabled>📋 Copy resi</button>
+          <button id="downloadPdfList" class="btn-sm" type="button" disabled>⬇ CSV</button>
+          <button id="clearPdfList" class="btn-sm" type="button" disabled>🗑 Hapus daftar</button>
+        </div>
+      </div>
+      <div id="pdfErrors" class="pdf-errors" hidden></div>
+    </div>
+    <div id="pdfStats" class="stats pdf-stats"></div>
+    <div class="panel">
+      <div class="panel-head">
+        <h2>📋 Daftar nomor resi hari ini</h2>
+        <div class="pdf-filter-head">
+          <span id="pdfListCaption" class="section-sub"></span>
+          <input id="pdfSearch" type="search" class="mode-select"
+            placeholder="Cari resi atau nama PDF" aria-label="Cari resi atau nama PDF">
+        </div>
+      </div>
+      <div id="pdfList" class="pdf-table-wrap"></div>
+    </div>
+  </section>
+
+  <section id="serviceView" class="workspace-view" role="tabpanel" aria-labelledby="serviceTab" hidden>
+    <p class="pdf-intro">Pemisahan memakai jenis layanan yang tertulis di teks PDF. Jika layanan
+      tidak terbaca atau terindikasi lebih dari satu jenis, resi dimasukkan ke kategori Biasa.</p>
+    <div class="panel">
+      <div class="panel-head">
+        <h2>📄 Tambahkan PDF untuk dipisahkan</h2>
+        <span class="section-sub">Hasil juga tersedia di tab Baca PDF Resi</span>
+      </div>
+      <div id="servicePdfDropzone" class="pdf-dropzone">
+        <strong>Tarik PDF ke sini atau klik untuk memilih</strong>
+        <span>Bisa pilih banyak file PDF sekaligus</span>
+      </div>
+      <div class="pdf-mode-control" aria-label="Mode unggah PDF">
+        <span class="section-sub">Mode unggah:</span>
+        <button class="btn-sm active" type="button" data-pdf-upload-mode="replace"
+          aria-pressed="true">Ganti daftar</button>
+        <button class="btn-sm" type="button" data-pdf-upload-mode="add"
+          aria-pressed="false">Tambah ke daftar</button>
+      </div>
+    </div>
+    <div id="pdfServiceStats" class="stats pdf-stats"></div>
+    <div class="panel">
+      <div class="panel-head">
+        <h2>📋 Resi menurut jenis pengiriman</h2>
+        <div class="pdf-filter-head">
+          <span id="pdfServiceCaption" class="section-sub"></span>
+          <input id="pdfServiceSearch" type="search" class="mode-select"
+            placeholder="Cari resi atau nama PDF" aria-label="Cari resi atau nama PDF">
+        </div>
+      </div>
+      <div class="panel-foot">
+        <span class="count">Salin atau unduh hasil sesuai kategori dan pencarian.</span>
+        <div class="pdf-actions">
+          <button id="copyPdfServiceList" class="btn-sm" type="button" disabled>📋 Copy resi</button>
+          <button id="downloadPdfServiceList" class="btn-sm" type="button" disabled>⬇ CSV</button>
+        </div>
+      </div>
+      <div id="pdfServiceList" class="pdf-table-wrap"></div>
+    </div>
+  </section>
+</div>
+
+<script>
+/* ============ STATE ============ */
+const state = {
+  notepadResi: [],
+  notepadSkipped: [],
+  excelHeaders: [],
+  excelData: [],
+  excelFileName: '',
+  excelColumn: 0,
+  excelDateColumn: -1,
+  results: null,
+  resultsFilter: 'all',
+  pdfEntries: [],
+  pdfDuplicatesSkipped: 0,
+  pdfDate: '',
+  pdfBusy: false,
+  pdfUploadMode: 'replace',
+  pdfFilter: 'all',
+  pdfFocusResi: '',
+  pdfServiceFilter: 'all',
+};
+
+const $ = id => document.getElementById(id);
+const els = {
+  notepadText: $('notepadText'),
+  notepadCount: $('notepadCount'),
+  txtFile: $('txtFile'),
+  txtDropzone: $('txtDropzone'),
+  excelFile: $('excelFile'),
+  excelDropzone: $('excelDropzone'),
+  excelMeta: $('excelMeta'),
+  excelCol: $('excelCol'),
+  excelDateCol: $('excelDateCol'),
+  compareBtn: $('compareBtn'),
+  results: $('results'),
+  extractMode: $('extractMode'),
+  skippedDetails: $('skippedDetails'),
+  skippedCount: $('skippedCount'),
+  skippedList: $('skippedList'),
+};
+
+/* ============ HELPERS ============ */
+const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({
+  '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+}[c]));
+
+function showToast(msg, color, action) {
+  const t = document.createElement('div');
+  t.className = 'toast';
+  const message = document.createElement('span');
+  message.textContent = msg;
+  t.appendChild(message);
+  if (color) t.style.background = color;
+  if (action) {
+    const button = document.createElement('button');
+    button.className = 'toast-action';
+    button.type = 'button';
+    button.textContent = action.label;
+    button.addEventListener('click', () => {
+      action.onClick();
+      dismiss();
+    });
+    t.appendChild(button);
+  }
+  document.body.appendChild(t);
+  requestAnimationFrame(() => t.classList.add('show'));
+  let timeoutId;
+  const dismiss = () => {
+    clearTimeout(timeoutId);
+    if (action && action.onDismiss) action.onDismiss();
+    t.classList.remove('show');
+    setTimeout(() => t.remove(), 300);
+  };
+  timeoutId = setTimeout(dismiss, action ? action.duration : 2200);
+  return t;
+}
+
+function applyTheme(theme) {
+  const selectedTheme = theme === 'light' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = selectedTheme;
+  const toggle = $('themeToggle');
+  const nextTheme = selectedTheme === 'dark' ? 'light' : 'dark';
+  toggle.textContent = selectedTheme === 'dark' ? '☀️ Mode Terang' : '🌙 Mode Gelap';
+  toggle.setAttribute('aria-label', `Ganti ke mode ${nextTheme === 'light' ? 'terang' : 'gelap'}`);
+  toggle.setAttribute('aria-pressed', String(selectedTheme === 'light'));
+  try {
+    localStorage.setItem('cekresi-theme', selectedTheme);
+  } catch (err) {
+    showToast(`⚠️ Preferensi tema tidak bisa disimpan: ${err.message}`, '#ef4444');
+  }
+}
+
+/* ============ DETEKSI RESI ============ */
+const KNOWN_PREFIXES = /^(SPX|JX|JP|JNE|CGK|SICEPAT|ANTERAJA|NINJA|LION|REX|POS|PAX|ESL|FLASH|WAHANA|SAP|JTS|JTT|JT|MP|IDX?)[A-Z0-9]/i;
+
+function isResiLike(t) {
+  if (!t || t.length < 4) return false;
+  if (!/\d/.test(t)) return false;                    // wajib ada angka
+  if (KNOWN_PREFIXES.test(t)) return true;            // prefix kurir dikenal
+  if (/^\d{6,}$/.test(t)) return true;                // pure angka >= 6 digit
+  if (/[A-Z]/i.test(t) && t.length >= 6) return true; // huruf + angka >= 6 char
+  return false;
+}
+
+function cleanToken(t) {
+  return t.replace(/[()\[\]<>.,:;'"`]/g, '').trim().toUpperCase();
+}
+
+function extractPdfResis(text) {
+  const candidates = [];
+  const addMatches = (pattern, valueGroup) => {
+    let match;
+    while ((match = pattern.exec(text)) !== null) {
+      const resi = cleanToken(match[valueGroup]).replace(/^-+|-+$/g, '');
+      if (/\d/.test(resi) && resi.length >= 6) {
+        candidates.push({ resi, index: match.index });
+      }
+    }
+  };
+
+  addMatches(
+    /\b(?:no\.?\s*(?:resi|awb)|nomor\s*(?:resi|awb)|resi|(?:air\s*)?waybill(?:\s*(?:no|number))?|tracking(?:\s*(?:no|number))?|awb(?:\s*(?:no|number))?)\b[\s:：#-]{0,20}([A-Z0-9][A-Z0-9-]{5,})/gi,
+    1,
+  );
+  addMatches(
+    /\b(?:SPXID|SPX|JNE|CGK|SICEPAT|ANTERAJA|NINJA|LION|REX|POS|PAX|ESL|FLASH|WAHANA|SAP|JTS|JTT|JX|JP|JT|MP|IDX?)[A-Z0-9]{5,}\b/gi,
+    0,
+  );
+
+  candidates.sort((a, b) => a.index - b.index);
+  return [...new Set(candidates.map(candidate => candidate.resi))];
+}
+
+function extractResi(text, mode) {
+  const resi = [];
+  const skipped = [];
+  const lines = text.split(/\r?\n/);
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const tokens = line.split(/[\s,;|]+/).filter(Boolean);
+
+    let foundInLine = [];
+    for (const t of tokens) {
+      const c = cleanToken(t);
+      if (c && isResiLike(c)) foundInLine.push(c);
+    }
+
+    if (foundInLine.length === 0) {
+      skipped.push(line);
+    } else if (mode === 'line') {
+      resi.push(foundInLine[0]); // ambil 1 per baris
+    } else {
+      resi.push(...foundInLine); // ambil semua
+    }
+  }
+  return { resi, skipped };
+}
+
+// Normalisasi sel excel: extract resi dari "SPX123 - Budi" → "SPX123"
+function normalizeResiCell(cell) {
+  const raw = String(cell ?? '')
+    .trim()
+    .replace(/^=\s*/, '')
+    .replace(/^"(.*)"$/, '$1')
+    .replace(/[,;."'`]+$/g, '')
+    .trim()
+    .toUpperCase();
+  if (!raw) return '';
+  if (isResiLike(raw)) return raw;
+  const tokens = raw.split(/[\s,;|]+/).filter(Boolean);
+  for (const t of tokens) {
+    const c = cleanToken(t);
+    if (c && isResiLike(c)) return c;
+  }
+  return raw;
+}
+
+/* ============ NOTEPAD HANDLERS ============ */
+function updateNotepadFromText() {
+  discardPendingResetUndo();
+  const mode = els.extractMode.value;
+  const { resi, skipped } = extractResi(els.notepadText.value, mode);
+  state.notepadResi = resi;
+  state.notepadSkipped = skipped;
+
+  const unique = new Set(resi).size;
+  const total = resi.length;
+
+  if (total === 0) {
+    els.notepadCount.textContent = '0 resi terdeteksi';
+    els.notepadCount.classList.remove('has');
+  } else if (unique === total) {
+    els.notepadCount.textContent = `✅ ${unique} resi terdeteksi`;
+    els.notepadCount.classList.add('has');
+  } else {
+    els.notepadCount.textContent = `✅ ${unique} resi unik (${total} total, ada duplikat)`;
+    els.notepadCount.classList.add('has');
+  }
+
+  // panel skipped
+  if (skipped.length > 0) {
+    els.skippedDetails.style.display = 'block';
+    els.skippedCount.textContent = skipped.length;
+    els.skippedList.textContent = skipped.slice(0, 50).join('\n')
+      + (skipped.length > 50 ? `\n... dan ${skipped.length - 50} baris lagi` : '');
+  } else {
+    els.skippedDetails.style.display = 'none';
+    els.skippedDetails.open = false;
+  }
+
+  updateCompareButton();
+}
+
+els.notepadText.addEventListener('input', updateNotepadFromText);
+els.extractMode.addEventListener('change', updateNotepadFromText);
+
+async function loadTxtFile(file) {
+  discardPendingResetUndo();
+  const name = file.name.toLowerCase();
+  const isSpreadsheet = name.endsWith('.xlsx') || name.endsWith('.xls');
+  if (!name.endsWith('.txt') && !name.endsWith('.csv') && !isSpreadsheet) {
+    showToast('⚠️ Pilih file TXT, CSV, XLSX, atau XLS', '#ef4444');
+    return;
+  }
+
+  try {
+    let resiText;
+    if (name.endsWith('.csv')) {
+      const fileText = (await file.text()).replace(/^\ufeff/, '').trim();
+      resiText = extractResiFromCsv(fileText);
+    } else if (isSpreadsheet) {
+      resiText = await extractResiFromExcel(file);
+    } else {
+      resiText = (await file.text()).replace(/^\ufeff/, '').trim();
+      if (!resiText) throw new Error('File TXT kosong.');
+    }
+    if (!resiText) {
+      showToast('⚠️ Tidak ada nomor resi yang terbaca dari file', '#ef4444');
+      return;
+    }
+
+    const manualText = els.notepadText.value.trim();
+    els.notepadText.value = manualText
+      ? `${manualText}\n${resiText}`
+      : resiText;
+
+    els.txtDropzone.classList.add('has-file');
+    els.txtDropzone.innerHTML = `<span>✅ ${escapeHtml(file.name)}</span>`;
+    updateNotepadFromText();
+    showToast(`✅ ${file.name} ditambahkan ke daftar resi`);
+  } catch (err) {
+    showToast(`⚠️ Gagal baca file: ${err.message}`, '#ef4444');
+  }
+}
+
+function setupTxtDropzone() {
+  const dz = els.txtDropzone;
+  dz.addEventListener('click', () => els.txtFile.click());
+  $('uploadTxtBtn').addEventListener('click', e => {
+    e.stopPropagation();
+    els.txtFile.click();
+  });
+  els.txtFile.addEventListener('change', e => {
+    const file = e.target.files[0];
+    if (file) loadTxtFile(file);
+    e.target.value = '';
+  });
+  ['dragenter','dragover'].forEach(ev => dz.addEventListener(ev, e => {
+    e.preventDefault();
+    dz.classList.add('drag');
+  }));
+  ['dragleave','drop'].forEach(ev => dz.addEventListener(ev, e => {
+    e.preventDefault();
+    dz.classList.remove('drag');
+  }));
+  dz.addEventListener('drop', e => {
+    const file = e.dataTransfer.files[0];
+    if (file) loadTxtFile(file);
+  });
+}
+
+/* ============ EXCEL HANDLERS ============ */
+function setupExcelDropzone() {
+  const dz = els.excelDropzone;
+  dz.addEventListener('click', () => els.excelFile.click());
+  els.excelFile.addEventListener('change', e => {
+    const f = e.target.files[0];
+    if (f) loadExcel(f);
+  });
+  ['dragenter','dragover'].forEach(ev => dz.addEventListener(ev, e => {
+    e.preventDefault(); dz.classList.add('drag');
+  }));
+  ['dragleave','drop'].forEach(ev => dz.addEventListener(ev, e => {
+    e.preventDefault(); dz.classList.remove('drag');
+  }));
+  dz.addEventListener('drop', e => {
+    const f = e.dataTransfer.files[0];
+    if (f) loadExcel(f);
+  });
+}
+
+function parseCsvDocument(text) {
+  const content = text.replace(/^\ufeff/, '');
+  const separator = content.match(/^sep=(.)\r?\n/i);
+  const delimiter = separator ? separator[1] : ',';
+  const csvText = separator ? content.slice(separator[0].length) : content;
+  return parseCSV(csvText, delimiter);
+}
+
+function extractResiFromCsv(text) {
+  const rows = parseCsvDocument(text);
+  return extractResiFromRows(rows);
+}
+
+async function extractResiFromExcel(file) {
+  if (!window.XLSX) throw new Error('Library pembaca Excel tidak berhasil dimuat.');
+  const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+  const firstSheetName = workbook.SheetNames[0];
+  if (!firstSheetName) throw new Error('File Excel tidak memiliki sheet.');
+  const rows = XLSX.utils.sheet_to_json(workbook.Sheets[firstSheetName], {
+    header: 1,
+    defval: '',
+    raw: true,
+  });
+  return extractResiFromRows(rows);
+}
+
+function extractResiFromRows(rows) {
+  const filteredRows = rows.filter(row =>
+    row && row.some(value => String(value).trim() !== '')
+  );
+  if (!filteredRows.length) throw new Error('File kosong atau formatnya tidak terbaca.');
+
+  const headers = filteredRows[0].map(value => String(value).trim());
+  const resiColumn = headers.findIndex(header =>
+    /\b(resi|tracking|awb|waybill)\b/i.test(header)
+  );
+  if (resiColumn < 0) {
+    throw new Error('Kolom nomor resi tidak ditemukan. Pastikan ada header seperti "No. Resi".');
+  }
+
+  const resi = filteredRows.slice(1)
+    .map(row => normalizeResiCell(row[resiColumn]))
+    .filter(value => value && /\d/.test(value));
+  if (!resi.length) {
+    throw new Error('Kolom nomor resi ditemukan, tetapi tidak berisi resi yang terbaca.');
+  }
+  return resi.join('\n');
+}
+
+function setExcelDropzoneContent(html) {
+  const dz = els.excelDropzone;
+  dz.innerHTML = html;
+  els.excelFile.hidden = true;
+  dz.appendChild(els.excelFile);
+}
+
+function renderExcelState() {
+  if (!state.excelFileName) {
+    setExcelDropzoneContent(
+      `<div class="drop-icon">📄</div>
+      <div>Drag & drop Excel di sini, atau klik</div>
+      <div class="drop-meta">.xlsx / .xls / .csv</div>`
+    );
+    els.excelDropzone.classList.remove('has-file');
+    els.excelMeta.style.display = 'none';
+    els.excelCol.innerHTML = '';
+    els.excelDateCol.innerHTML = '';
+    return;
+  }
+
+  setExcelDropzoneContent(
+    `<div class="drop-icon">✅</div>
+    <div>${escapeHtml(state.excelFileName)}</div>
+    <div class="drop-meta">${state.excelData.length.toLocaleString()} baris • ${state.excelHeaders.length} kolom</div>`
+  );
+  els.excelDropzone.classList.add('has-file');
+  els.excelCol.innerHTML = state.excelHeaders.map((header, index) =>
+    `<option value="${index}" ${index === state.excelColumn ? 'selected' : ''}>${escapeHtml(header)}</option>`
+  ).join('');
+  els.excelDateCol.innerHTML =
+    `<option value="-1" ${state.excelDateColumn === -1 ? 'selected' : ''}>Tidak dipakai</option>` +
+    state.excelHeaders.map((header, index) =>
+      `<option value="${index}" ${index === state.excelDateColumn ? 'selected' : ''}>${escapeHtml(header)}</option>`
+    ).join('');
+  els.excelMeta.style.display = 'flex';
+}
+
+async function loadExcel(file) {
+  discardPendingResetUndo();
+  const dz = els.excelDropzone;
+  dz.classList.remove('has-file');
+  setExcelDropzoneContent(
+    `<div class="drop-icon">⏳</div><div>Membaca file...</div>
+    <div class="drop-meta">${escapeHtml(file.name)}</div>`
+  );
+
+  try {
+    let headers, data;
+    const name = file.name.toLowerCase();
+    if (name.endsWith('.csv')) {
+      const text = (await file.text()).replace(/^\ufeff/, '');
+      const rows = parseCsvDocument(text);
+      if (!rows.length) throw new Error('File kosong');
+      headers = rows[0].map((h, i) => String(h).trim() || `Kolom ${i+1}`);
+      data = rows.slice(1);
+    } else {
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: 'array' });
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: false });
+      const filtered = rows.filter(r => r && r.some(c => String(c).trim() !== ''));
+      if (!filtered.length) throw new Error('File kosong');
+      headers = filtered[0].map((h, i) => String(h).trim() || `Kolom ${i+1}`);
+      data = filtered.slice(1);
+    }
+
+    state.excelHeaders = headers;
+    state.excelData = data;
+    state.excelFileName = file.name;
+
+    const bestIdx = findBestColumn(headers);
+    const bestDateIdx = findBestDateColumn(headers);
+    state.excelColumn = bestIdx;
+    state.excelDateColumn = bestDateIdx;
+
+    renderExcelState();
+    updateCompareButton();
+  } catch (err) {
+    setExcelDropzoneContent(
+      `<div class="drop-icon" style="color:#ef4444">❌</div>
+      <div>Gagal baca file</div>
+      <div class="drop-meta" style="color:var(--danger-text) !important">${escapeHtml(err.message)}</div>`
+    );
+  }
+}
+
+function findBestColumn(headers) {
+  const keywords = ['resi', 'tracking', 'awb', 'no resi', 'nomor resi', 'nomer resi', 'waybill'];
+  for (let i = 0; i < headers.length; i++) {
+    const h = headers[i].toLowerCase();
+    if (keywords.some(k => h.includes(k))) return i;
+  }
+  return 0;
+}
+
+function findBestDateColumn(headers) {
+  const keywords = ['tanggal', 'date', 'tgl', 'waktu', 'time', 'berangkat', 'keberangkatan', 'scan'];
+  for (let i = 0; i < headers.length; i++) {
+    const h = headers[i].toLowerCase();
+    if (keywords.some(k => h.includes(k))) return i;
+  }
+  return -1;
+}
+
+function parseCSV(text, delimiter = ',') {
+  const rows = [];
+  let cur = [], cell = '', inQuote = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inQuote) {
+      if (c === '"' && text[i+1] === '"') { cell += '"'; i++; }
+      else if (c === '"') { inQuote = false; }
+      else cell += c;
+    } else {
+      if (c === '"') inQuote = true;
+      else if (c === delimiter) { cur.push(cell); cell = ''; }
+      else if (c === '\n') { cur.push(cell); rows.push(cur); cur = []; cell = ''; }
+      else if (c === '\r') { /* skip */ }
+      else cell += c;
+    }
+  }
+  if (cell || cur.length) { cur.push(cell); rows.push(cur); }
+  return rows.filter(r => r.some(c => String(c).trim() !== ''));
+}
+
+els.excelCol.addEventListener('change', () => {
+  discardPendingResetUndo();
+  state.excelColumn = parseInt(els.excelCol.value);
+  if (state.results) compare();
+});
+els.excelDateCol.addEventListener('change', () => {
+  discardPendingResetUndo();
+  state.excelDateColumn = parseInt(els.excelDateCol.value);
+  if (state.results) compare();
+});
+
+function normalizeDateKey(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw) return '';
+
+  if (/^\d{4}-\d{1,2}-\d{1,2}/.test(raw)) {
+    const match = raw.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (match) return `${match[1]}-${match[2].padStart(2, '0')}-${match[3].padStart(2, '0')}`;
+  }
+
+  let match = raw.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})/);
+  if (match) return `${match[3]}-${match[2].padStart(2, '0')}-${match[1].padStart(2, '0')}`;
+
+  match = raw.match(/^(\d{1,2})[\/.-](\d{4})[\/.-](\d{1,2})/);
+  if (match) return `${match[2]}-${match[1].padStart(2, '0')}-${match[3].padStart(2, '0')}`;
+
+  const monthNames = {
+    jan: '01', feb: '02', mar: '03', apr: '04', mei: '05', may: '05',
+    jun: '06', jul: '07', agu: '08', aug: '08', sep: '09', okt: '10',
+    oct: '10', nov: '11', des: '12', dec: '12'
+  };
+  match = raw.toLowerCase().match(/^(\d{1,2})[\s-]+([a-z]+)[\s-]+(\d{4})/);
+  if (match && monthNames[match[2].slice(0, 3)]) {
+    return `${match[3]}-${monthNames[match[2].slice(0, 3)]}-${match[1].padStart(2, '0')}`;
+  }
+
+  if (/^\d{5}(?:[.\d]+)?$/.test(raw)) {
+    const serial = Number(raw);
+    if (serial > 59) {
+      const date = new Date((serial - 25569) * 86400000);
+      if (!Number.isNaN(date.getTime())) {
+        return date.toISOString().slice(0, 10);
+      }
+    }
+  }
+
+  const parsed = new Date(raw);
+  return Number.isNaN(parsed.getTime()) ? '' : parsed.toISOString().slice(0, 10);
+}
+
+function formatDateKey(key) {
+  if (!key) return '';
+  const match = key.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : key;
+}
+
+/* ============ COMPARE ============ */
+function updateCompareButton() {
+  els.compareBtn.disabled = !(state.notepadResi.length > 0 && state.excelData.length > 0);
+}
+
+function compare() {
+  discardPendingResetUndo();
+  const excelCol = state.excelColumn;
+  const dateCol = state.excelDateColumn;
+
+  const excelAll = state.excelData
+    .map(row => normalizeResiCell(row[excelCol]))
+    .filter(v => v && /\d/.test(v)); // safety: buang sel yang jelas bukan resi
+
+  if (excelAll.length === 0) {
+    showToast('⚠️ Kolom yang dipilih kosong — coba pilih kolom lain', '#ef4444');
+    return;
+  }
+
+  const countMap = arr => {
+    const m = new Map();
+    arr.forEach(v => m.set(v, (m.get(v) || 0) + 1));
+    return m;
+  };
+
+  const notepadSet = new Set(state.notepadResi);
+  const excelSet = new Set(excelAll);
+  const notepadCounts = countMap(state.notepadResi);
+  const excelCounts = countMap(excelAll);
+
+  const dupNotepad = [...notepadCounts.entries()].filter(([_, c]) => c > 1);
+  const dupExcel = [...excelCounts.entries()].filter(([_, c]) => c > 1);
+  const dupExcelSet = new Set(dupExcel.map(([resi]) => resi));
+  const duplicateNotepadOnly = dupNotepad.filter(([resi]) => !dupExcelSet.has(resi));
+  const duplicateExcelOnly = dupExcel.filter(([resi]) => !notepadCounts.has(resi) || notepadCounts.get(resi) <= 1);
+  const duplicateBoth = dupNotepad.filter(([resi]) => dupExcelSet.has(resi));
+  const duplicateSet = new Set([
+    ...dupNotepad.map(([resi]) => resi),
+    ...dupExcel.map(([resi]) => resi),
+  ]);
+
+  const duplicateDetails = [...duplicateSet].sort().map(resi => {
+    const notepadCount = notepadCounts.get(resi) || 0;
+    const excelCount = excelCounts.get(resi) || 0;
+    return {
+      resi,
+      notepadCount,
+      excelCount,
+    };
+  });
+
+  const uniqueNotepadSet = new Set(
+    [...notepadSet].filter(resi => !duplicateSet.has(resi))
+  );
+  const uniqueExcelSet = new Set(
+    [...excelSet].filter(resi => !duplicateSet.has(resi))
+  );
+
+  const belum = [...uniqueNotepadSet].filter(r => !uniqueExcelSet.has(r)).sort();
+  const sudah = [...uniqueNotepadSet].filter(r => uniqueExcelSet.has(r)).sort();
+  const anomali = [...uniqueExcelSet].filter(r => !uniqueNotepadSet.has(r)).sort();
+
+  const dateCounts = new Map();
+  const resiDates = new Map();
+  if (dateCol >= 0) {
+    state.excelData.forEach(row => {
+      const resi = normalizeResiCell(row[excelCol]);
+      if (!resi || !/\d/.test(resi) || duplicateSet.has(resi)) return;
+      const dateKey = normalizeDateKey(row[dateCol]);
+      if (!dateKey) return;
+      dateCounts.set(dateKey, (dateCounts.get(dateKey) || 0) + 1);
+      if (!resiDates.has(resi)) resiDates.set(resi, new Map());
+      const counts = resiDates.get(resi);
+      counts.set(dateKey, (counts.get(dateKey) || 0) + 1);
+    });
+  }
+
+  let majorityDate = '';
+  if (dateCounts.size > 0) {
+    majorityDate = [...dateCounts.entries()]
+      .sort((a, b) => b[1] - a[1] || b[0].localeCompare(a[0]))[0][0];
+  }
+
+  const anomaliTanggalMayoritas = [];
+  const anomaliTanggalLain = [];
+  const anomaliTanggalTidakDiketahui = [];
+  anomali.forEach(resi => {
+    const counts = resiDates.get(resi);
+    if (!counts || counts.size === 0) {
+      anomaliTanggalTidakDiketahui.push(resi);
+      return;
+    }
+    const primaryDate = [...counts.entries()]
+      .sort((a, b) => b[1] - a[1] || b[0].localeCompare(a[0]))[0][0];
+    if (majorityDate && primaryDate === majorityDate) {
+      anomaliTanggalMayoritas.push(resi);
+    } else {
+      anomaliTanggalLain.push(resi);
+    }
+  });
+  anomaliTanggalMayoritas.sort();
+  anomaliTanggalLain.sort();
+  anomaliTanggalTidakDiketahui.sort();
+
+  state.results = {
+    totalNotepad: uniqueNotepadSet.size,
+    totalNotepadRaw: state.notepadResi.length,
+    totalExcel: uniqueExcelSet.size,
+    duplicateCount: duplicateDetails.length,
+    belum, sudah, anomali,
+    anomaliTanggalMayoritas,
+    anomaliTanggalLain,
+    anomaliTanggalTidakDiketahui,
+    majorityDate,
+    duplicateDetails,
+    excelCounts,
+    dupNotepad,
+    dupExcel,
+    duplicateNotepadOnly,
+    duplicateExcelOnly,
+    duplicateBoth,
+    skippedCount: state.notepadSkipped.length,
+  };
+  renderResults();
+}
+
+/* ============ RENDER ============ */
+function renderResults(scrollToResults = true) {
+  const r = state.results;
+  const pct = r.totalNotepad > 0 ? (r.sudah.length / r.totalNotepad * 100) : 0;
+  const activeFilter = state.resultsFilter;
+
+  let html = '';
+
+  const statCard = (filter, number, label, detail, color = '') => `
+    <button class="stat stat-filter ${color} ${activeFilter === filter ? 'active' : ''}"
+      type="button" data-results-filter="${filter}" aria-pressed="${activeFilter === filter}">
+      <div class="num">${number}</div><div class="lbl">${label}</div>
+      <div class="sub-lbl">${detail}</div>
+    </button>`;
+  html += `<div class="stats">
+    ${statCard('all', r.totalNotepad, 'Total resi print hari ini',
+      `dari Notepad${r.skippedCount > 0 ? ` (${r.skippedCount} baris dilewati)` : ''}`)}
+    ${statCard('sudah', r.sudah.length, 'Sudah di-scan',
+      'nomor ditemukan di Excel keberangkatan', 'green')}
+    ${statCard('belum', r.belum.length, 'Belum di-scan',
+      'nomor tidak ditemukan di Excel keberangkatan', 'red')}`;
+  if (r.duplicateCount > 0) {
+    html += statCard('duplikat', r.duplicateCount, 'Duplikat',
+      'nomor resi berulang, perlu diperiksa', 'yellow');
+  }
+  if (r.anomali.length > 0 && (activeFilter === 'all' || activeFilter === 'anomali')) {
+    html += `<button class="anomaly-count ${activeFilter === 'anomali' ? 'active' : ''}"
+      type="button" data-results-filter="anomali" aria-label="Tampilkan ${r.anomali.length} resi yang ada di Excel saja"
+      aria-pressed="${activeFilter === 'anomali'}">${r.anomali.length}</button>`;
+  }
+  html += `</div>`;
+
+  html += `<div class="progress-wrap">
+    <div class="progress-bar"><div class="progress-fill" style="width:${pct.toFixed(1)}%"></div></div>
+    <div class="progress-text">${pct.toFixed(1)}% sudah di-scan — ${r.sudah.length} dari ${r.totalNotepad} resi print</div>
+  </div>`;
+
+  if (activeFilter === 'anomali' && r.anomali.length > 0) {
+    const dateTitle = r.majorityDate
+      ? `Tanggal mayoritas: ${formatDateKey(r.majorityDate)}`
+      : 'Tanggal tidak tersedia';
+    html += `<div class="panel anomaly-details">
+      <p class="anomaly-explanation">Ada di Excel tapi tidak ada di daftar print. Belum tentu bermasalah.
+        ${escapeHtml(dateTitle)}.</p>`;
+
+    if (r.anomaliTanggalMayoritas.length > 0) {
+      html += `<div class="dup-head" style="margin-top:14px">Tanggal mayoritas (${r.anomaliTanggalMayoritas.length}):</div>
+        ${renderInlineSectionActions('anomaliMayoritas', r.anomaliTanggalMayoritas)}
+        <div class="resi-list">${r.anomaliTanggalMayoritas.map(it =>
+          `<span class="resi-chip">${escapeHtml(it)}</span>`).join('')}</div>`;
+    }
+    if (r.anomaliTanggalLain.length > 0) {
+      html += `<div class="dup-head" style="margin-top:16px">Tanggal lain — mungkin resi hari sebelumnya (${r.anomaliTanggalLain.length}):</div>
+        ${renderInlineSectionActions('anomaliTanggalLain', r.anomaliTanggalLain)}
+        <div class="resi-list">${r.anomaliTanggalLain.map(it =>
+          `<span class="resi-chip">${escapeHtml(it)}</span>`).join('')}</div>`;
+    }
+    if (r.anomaliTanggalTidakDiketahui.length > 0) {
+      html += `<div class="dup-head" style="margin-top:16px">Tanggal tidak terdeteksi (${r.anomaliTanggalTidakDiketahui.length}):</div>
+        ${renderInlineSectionActions('anomaliTanggalTidakDiketahui', r.anomaliTanggalTidakDiketahui)}
+        <div class="resi-list">${r.anomaliTanggalTidakDiketahui.map(it =>
+          `<span class="resi-chip">${escapeHtml(it)}</span>`).join('')}</div>`;
+    }
+    html += `</div>`;
+  }
+
+  if (activeFilter === 'all' || activeFilter === 'belum') {
+    if (r.belum.length > 0) {
+      html += renderSection('belum', '🔴 BELUM DI-SCAN', 'red', r.belum,
+        'Resi ada di daftar print, tapi belum ditemukan di Excel keberangkatan.');
+    } else {
+      html += `<div class="panel success-panel">
+        <div class="success-icon">✅</div>
+        <div class="success-title">Tidak ada resi yang belum di-scan</div>
+        <div class="success-sub">Semua resi print sudah ditemukan di Excel keberangkatan.</div>
+      </div>`;
+    }
+  }
+
+  if (activeFilter === 'all' || activeFilter === 'sudah') {
+    if (r.sudah.length > 0) {
+      html += renderSection('sudah', '🟢 SUDAH DI-SCAN', 'green', r.sudah,
+        'Resi ditemukan di daftar print dan Excel keberangkatan.');
+    } else if (activeFilter === 'sudah') {
+      html += '<div class="panel pdf-empty">Belum ada resi yang ditemukan di Excel keberangkatan.</div>';
+    }
+  }
+
+  // DUPLIKAT
+  const renderDuplicateItems = items => items.map(item => {
+    const sources = [
+      item.notepadCount > 1 ? `Notepad ×${item.notepadCount}` : '',
+      item.excelCount > 1 ? `Excel ×${item.excelCount}` : '',
+    ].filter(Boolean).join(' • ');
+    return `<span class="chip">${escapeHtml(item.resi)} <small>${escapeHtml(sources)}</small></span>`;
+  }).join('');
+
+  if (activeFilter === 'all' || activeFilter === 'duplikat') {
+    html += `<div class="panel" style="margin-top:16px">
+      <div class="panel-head">
+        <h2>⚠️ Duplikat <span class="badge yellow">${r.duplicateDetails.length}</span></h2>
+      </div>
+      <div class="dup-list">`;
+    if (r.duplicateDetails.length === 0) {
+      html += '<div class="section-sub">Tidak ada nomor resi duplikat di Notepad maupun Excel.</div>';
+    } else {
+      const duplicateNotepadOnly = r.duplicateNotepadOnly.map(([resi, notepadCount]) => ({
+        resi, notepadCount, excelCount: 0,
+      }));
+      const duplicateExcelOnly = r.duplicateExcelOnly.map(([resi, excelCount]) => ({
+        resi, notepadCount: 0, excelCount,
+      }));
+      const duplicateBoth = r.duplicateBoth.map(([resi, notepadCount]) => ({
+        resi, notepadCount, excelCount: r.excelCounts.get(resi),
+      }));
+      const groups = [
+        ['Duplikat di Notepad saja', duplicateNotepadOnly],
+        ['Duplikat di Excel saja', duplicateExcelOnly],
+        ['Duplikat di Notepad dan Excel', duplicateBoth],
+      ];
+      for (const [title, items] of groups) {
+        if (!items.length) continue;
+        html += `<div><div class="dup-head">${title} (${items.length} nomor):</div>
+          ${renderDuplicateItems(items)}</div>`;
+      }
+    }
+    html += `</div></div>`;
+  }
+
+  els.results.innerHTML = html;
+  if (scrollToResults) els.results.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function renderSection(key, title, color, items, subtitle) {
+  return `<div class="panel section-${color}" style="margin-bottom:16px">
+    <div class="section-head">
+      <div>
+        <h2>${title} <span class="badge ${color}">${items.length}</span></h2>
+        <div class="section-sub">${escapeHtml(subtitle)}</div>
+      </div>
+      <div class="section-actions">
+        <button class="btn-sm" onclick="copyList('${key}')">📋 Copy semua</button>
+        <button class="btn-sm" onclick="downloadList('${key}')">⬇ CSV</button>
+      </div>
+    </div>
+    <div class="list-wrap">
+      <div class="resi-list">${items.map(it => `<span class="resi-chip">${escapeHtml(it)}</span>`).join('')}</div>
+    </div>
+  </div>`;
+}
+
+function renderInlineSectionActions(key, items) {
+  return `<div class="section-actions" style="margin:-4px 0 8px auto;justify-content:flex-end">
+    <button class="btn-sm" onclick="copyList('${key}')">📋 Copy semua</button>
+    <button class="btn-sm" onclick="downloadList('${key}')">⬇ CSV</button>
+  </div>`;
+}
+
+/* ============ ACTIONS ============ */
+function getList(key) {
+  if (!state.results) return [];
+  if (key === 'anomaliMayoritas') return state.results.anomaliTanggalMayoritas;
+  if (key === 'anomaliTanggalLain') return state.results.anomaliTanggalLain;
+  if (key === 'anomaliTanggalTidakDiketahui') return state.results.anomaliTanggalTidakDiketahui;
+  return state.results[key] || [];
+}
+
+async function copyList(key) {
+  const items = getList(key);
+  if (!items.length) return;
+  const text = items.join('\n');
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+  }
+  showToast(`✅ ${items.length} resi tersalin ke clipboard`);
+}
+
+function downloadList(key) {
+  const items = getList(key);
+  if (!items.length) return;
+  const csv = 'Resi\n' + items.map(r => `"${r}"`).join('\n');
+  const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  const label = key === 'belum' ? 'BELUM_dikirim'
+              : key === 'sudah' ? 'SUDAH_dikirim' : 'ANOMALI';
+  const subLabel = key === 'anomaliMayoritas' ? 'tanggal_mayoritas'
+                 : key === 'anomaliTanggalLain' ? 'tanggal_lain'
+                 : key === 'anomaliTanggalTidakDiketahui' ? 'tanggal_tidak_diketahui'
+                 : '';
+  const fileLabel = subLabel ? `ANOMALI_${subLabel}` : label;
+  a.download = `${fileLabel}_${new Date().toISOString().slice(0,10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+/* ============ PDF RESI READER ============ */
+const LEGACY_PDF_HISTORY_KEY = 'cekresi-pdf-reader-today';
+
+function localDateKey(date = new Date()) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function ensureCurrentPdfDate() {
+  const today = localDateKey();
+  if (state.pdfDate !== today) {
+    state.pdfDate = today;
+    state.pdfEntries = [];
+    state.pdfDuplicatesSkipped = 0;
+  }
+}
+
+function initPdfReader() {
+  state.pdfDate = localDateKey();
+  try {
+    localStorage.removeItem(LEGACY_PDF_HISTORY_KEY);
+  } catch (err) {
+    showToast(`⚠️ Data PDF lama tidak bisa dibersihkan dari browser: ${err.message}`, '#ef4444');
+  }
+  renderPdfReader();
+}
+
+function renderPdfUploadMode() {
+  document.querySelectorAll('[data-pdf-upload-mode]').forEach(button => {
+    const selected = button.dataset.pdfUploadMode === state.pdfUploadMode;
+    button.classList.toggle('active', selected);
+    button.setAttribute('aria-pressed', String(selected));
+    button.disabled = state.pdfBusy;
+  });
+}
+
+async function createPdfOcrWorker() {
+  if (!window.Tesseract) throw new Error('Library OCR tidak berhasil dimuat.');
+  return Tesseract.createWorker('ind+eng', Tesseract.OEM.LSTM_ONLY, {
+    workerPath: new URL('assets/tesseract/worker.min.js', document.baseURI).href,
+    corePath: new URL('assets/tesseract/core/tesseract-core.wasm.js', document.baseURI).href,
+    langPath: new URL('assets/tesseract/lang', document.baseURI).href,
+    gzip: true,
+  });
+}
+
+async function extractPdfPageTextWithOcr(page, worker) {
+  const viewport = page.getViewport({ scale: 2 });
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil(viewport.width);
+  canvas.height = Math.ceil(viewport.height);
+
+  try {
+    const canvasContext = canvas.getContext('2d');
+    if (!canvasContext) throw new Error('Browser tidak bisa menyiapkan kanvas untuk OCR.');
+    await page.render({ canvasContext, viewport }).promise;
+    const result = await worker.recognize(canvas);
+    return result.data.text;
+  } finally {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+}
+
+async function extractResisFromPdf(file, onOcrProgress = () => {}) {
+  if (!window.pdfjsLib) throw new Error('Library pembaca PDF tidak berhasil dimuat.');
+  const buffer = await file.arrayBuffer();
+  const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buffer) }).promise;
+  const entries = [];
+  let ocrWorker = null;
+  try {
+    for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
+      const page = await pdf.getPage(pageNumber);
+      const content = await page.getTextContent();
+      let pageText = content.items
+        .map(item => item.str || '')
+        .filter(Boolean)
+        .join('\n');
+
+      const needsOcr = pageText.trim().length < 160
+        || !extractPdfResis(pageText).length
+        || !/\bpenerima\s*:/i.test(pageText);
+      if (needsOcr) {
+        onOcrProgress(pageNumber, pdf.numPages);
+        if (!ocrWorker) ocrWorker = await createPdfOcrWorker();
+        const ocrText = (await extractPdfPageTextWithOcr(page, ocrWorker))
+          .replace(/\bSPX1D(?=[A-Z0-9]{8,}\b)/gi, 'SPXID');
+        pageText = `${pageText}\n${ocrText}`;
+      }
+
+      const serviceType = classifyPdfService(pageText);
+      const pageResis = extractPdfResis(pageText);
+      const completeSpXResis = new Set(
+        pageResis
+          .filter(resi => /^SPXID\d{11}C$/i.test(resi))
+          .map(resi => resi.slice(0, -1))
+      );
+      const uniquePageResis = pageResis.filter(resi => !completeSpXResis.has(resi));
+      entries.push(...uniquePageResis.map(resi => ({ resi, serviceType })));
+    }
+  } finally {
+    try {
+      if (ocrWorker) await ocrWorker.terminate();
+    } finally {
+      await pdf.destroy();
+    }
+  }
+
+  if (!entries.length) {
+    throw new Error('Tidak ada nomor resi yang terbaca, termasuk setelah mencoba OCR.');
+  }
+  return entries;
+}
+
+function classifyPdfService(text) {
+  const explicitKilat = /\bpengiriman\s*kilat(?=\s*pengirim\s*:|\b)/i;
+  if (explicitKilat.test(text)) return 'kilat';
+
+  const explicitBiasa = /\bpengiriman\s*(?:biasa|reguler|regular|standard|standar|hemat|economy|economic)(?=\s*pengirim\s*:|\b)/i;
+  if (explicitBiasa.test(text)) return 'biasa';
+
+  const recipient = text.match(/\bpenerima[ \t]*:[ \t]*([\s\S]*?)(?=\bpengirim[ \t]*:|$)/i);
+  const recipientText = recipient ? recipient[1] : '';
+  return /\b(?:RDC|NDC|DC)\b/i.test(recipientText) ? 'kilat' : 'biasa';
+}
+
+function getPdfServiceType(entry) {
+  return entry.serviceType === 'kilat' ? 'kilat' : 'biasa';
+}
+
+async function processPdfFiles(fileList) {
+  if (state.pdfBusy) return;
+  const files = [...fileList].filter(file =>
+    file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')
+  );
+  if (!files.length) {
+    showToast('⚠️ Pilih file PDF terlebih dahulu', '#ef4444');
+    return;
+  }
+
+  discardPendingResetUndo();
+  ensureCurrentPdfDate();
+  const uploadMode = state.pdfUploadMode;
+  state.pdfBusy = true;
+  if (uploadMode === 'replace') {
+    state.pdfEntries = [];
+    state.pdfDuplicatesSkipped = 0;
+  }
+  const seenResis = new Set(state.pdfEntries.map(entry => entry.resi.trim().toLocaleUpperCase()));
+  state.pdfFilter = 'all';
+  state.pdfFocusResi = '';
+  state.pdfServiceFilter = 'all';
+  $('pdfSearch').value = '';
+  $('pdfServiceSearch').value = '';
+  const dropzones = [$('pdfDropzone'), $('servicePdfDropzone')];
+  dropzones.forEach(dropzone => dropzone.classList.add('busy'));
+  $('pdfFiles').disabled = true;
+  $('resetBtn').disabled = true;
+  $('pdfErrors').hidden = true;
+  $('pdfErrors').innerHTML = '';
+  $('pdfStatus').textContent = '';
+  renderPdfUploadMode();
+  renderPdfReader();
+  const errors = [];
+  let added = 0;
+  let duplicatesSkipped = 0;
+
+  try {
+    for (let index = 0; index < files.length; index++) {
+      const file = files[index];
+      $('pdfStatus').textContent = `Membaca ${index + 1}/${files.length}: ${file.name}`;
+      try {
+        const entries = await extractResisFromPdf(file, (pageNumber, pageCount) => {
+          $('pdfStatus').textContent =
+            `OCR ${index + 1}/${files.length}: ${file.name} — halaman ${pageNumber}/${pageCount}`;
+        });
+        const pdfId = `${Date.now()}-${index}-${Math.random().toString(36).slice(2)}`;
+        const uniqueEntries = entries.filter(entry => {
+          const key = entry.resi.trim().toLocaleUpperCase();
+          if (seenResis.has(key)) {
+            duplicatesSkipped++;
+            return false;
+          }
+          seenResis.add(key);
+          return true;
+        });
+        state.pdfEntries.push(...uniqueEntries.map(entry => ({
+          ...entry,
+          fileName: file.name,
+          pdfId,
+        })));
+        added += uniqueEntries.length;
+      } catch (err) {
+        errors.push(`${file.name}: ${err.message}`);
+      }
+    }
+
+    state.pdfDuplicatesSkipped += duplicatesSkipped;
+    const skippedMessage = duplicatesSkipped
+      ? ` ${duplicatesSkipped} resi duplikat dilewati.`
+      : '';
+    $('pdfStatus').textContent = added
+      ? `${added} resi unik ditambahkan dari ${files.length - errors.length} PDF.${skippedMessage}`
+      : duplicatesSkipped
+        ? `Tidak ada resi baru.${skippedMessage}`
+        : 'Tidak ada resi yang berhasil ditambahkan.';
+    if (errors.length) {
+      $('pdfErrors').innerHTML = `<strong>File yang gagal dibaca:</strong><ul>${
+        errors.map(message => `<li>${escapeHtml(message)}</li>`).join('')
+      }</ul>`;
+      $('pdfErrors').hidden = false;
+    }
+    if (added || duplicatesSkipped) {
+      showToast(`✅ Daftar diperbarui: ${added} resi unik, ${duplicatesSkipped} duplikat dilewati`);
+    }
+  } finally {
+    state.pdfBusy = false;
+    dropzones.forEach(dropzone => dropzone.classList.remove('busy'));
+    $('pdfFiles').disabled = false;
+    $('resetBtn').disabled = false;
+    renderPdfUploadMode();
+    renderPdfReader();
+  }
+}
+
+function getPdfViewData() {
+  ensureCurrentPdfDate();
+  const counts = new Map();
+  const trackingGroups = new Map();
+  const pdfs = new Map();
+  const indexedEntries = state.pdfEntries.map((entry, index) => ({ entry, index }));
+  indexedEntries.forEach(item => {
+    const { entry } = item;
+    counts.set(entry.resi, (counts.get(entry.resi) || 0) + 1);
+    if (!trackingGroups.has(entry.resi)) trackingGroups.set(entry.resi, []);
+    trackingGroups.get(entry.resi).push(item);
+    const id = entry.pdfId || entry.fileName;
+    if (!pdfs.has(id)) pdfs.set(id, { fileName: entry.fileName, entries: [] });
+    pdfs.get(id).entries.push(item);
+  });
+  const needle = ($('pdfSearch').value || '').trim().toLocaleLowerCase();
+  const matchesSearch = (...values) => !needle ||
+    values.some(value => String(value).toLocaleLowerCase().includes(needle));
+  const entries = indexedEntries.filter(({ entry }) => matchesSearch(entry.resi, entry.fileName));
+  const visibleTrackingGroups = [...trackingGroups.entries()].filter(([resi, items]) =>
+    matchesSearch(resi, ...items.map(item => item.entry.fileName))
+  );
+  const duplicateGroups = visibleTrackingGroups.filter(([, items]) => items.length > 1);
+  const visiblePdfs = [...pdfs.entries()].filter(([, pdf]) =>
+    matchesSearch(pdf.fileName, ...pdf.entries.map(item => item.entry.resi))
+  );
+  return {
+    counts,
+    duplicateCount: [...counts.values()].filter(count => count > 1).length,
+    uniqueCount: counts.size,
+    pdfCount: pdfs.size,
+    entries,
+    trackingGroups: visibleTrackingGroups,
+    duplicateGroups,
+    pdfs: visiblePdfs,
+  };
+}
+
+function getPdfExportData(view = getPdfViewData()) {
+  let resis = [];
+  let rows = [];
+  if (state.pdfFilter === 'all') {
+    resis = view.entries.map(({ entry }) => entry.resi);
+    rows = [['No.', 'Nomor resi', 'PDF sumber'], ...view.entries.map(({ entry }, index) =>
+      [index + 1, entry.resi, entry.fileName]
+    )];
+  } else if (state.pdfFilter === 'unique' || state.pdfFilter === 'duplicates') {
+    const groups = state.pdfFilter === 'duplicates' ? view.duplicateGroups : view.trackingGroups;
+    resis = groups.map(([resi]) => resi);
+    rows = [[
+      'No.', 'Nomor resi',
+      state.pdfFilter === 'duplicates' ? 'Jumlah duplikat' : 'Jumlah label',
+      'PDF sumber',
+    ], ...groups.map(([resi, entries], index) => [
+      index + 1,
+      resi,
+      entries.length,
+      entries.map(({ entry }) => entry.fileName).join('; '),
+    ])];
+  } else {
+    resis = view.pdfs.flatMap(([, pdf]) => pdf.entries.map(({ entry }) => entry.resi));
+    rows = [['No.', 'PDF sumber', 'Jumlah label', 'Nomor resi'], ...view.pdfs.map(([, pdf], index) => [
+      index + 1,
+      pdf.fileName,
+      pdf.entries.length,
+      pdf.entries.map(({ entry }) => entry.resi).join('; '),
+    ])];
+  }
+  return { resis, rows };
+}
+
+function renderPdfReader() {
+  const view = getPdfViewData();
+  const { pdfCount } = view;
+  const exportData = getPdfExportData(view);
+
+  $('pdfTodayLabel').textContent = `Data hari ini • ${new Date().toLocaleDateString('id-ID')}`;
+  const statCard = (filter, number, label, detail, color = '') => `
+    <button class="stat stat-filter ${color} ${state.pdfFilter === filter ? 'active' : ''}"
+      type="button" data-pdf-filter="${filter}" aria-pressed="${state.pdfFilter === filter}">
+      <div class="num">${number}</div><div class="lbl">${label}</div>
+      <div class="sub-lbl">${detail}</div>
+    </button>`;
+  $('pdfStats').innerHTML = [
+    statCard('all', state.pdfEntries.length, 'Total Resi Unik', 'setiap nomor hanya disimpan sekali', 'green'),
+    `<div class="stat yellow"><div class="num">${state.pdfDuplicatesSkipped}</div>
+      <div class="lbl">Duplikat Dilewati</div>
+      <div class="sub-lbl">nomor yang sudah ada tidak ditambahkan</div></div>`,
+    statCard('pdfs', pdfCount, 'PDF Dibaca Hari Ini', 'file PDF yang berhasil diproses'),
+  ].join('');
+  $('copyPdfList').disabled = exportData.resis.length === 0;
+  $('downloadPdfList').disabled = exportData.rows.length <= 1;
+  $('clearPdfList').disabled = state.pdfEntries.length === 0 || state.pdfBusy;
+
+  if (!state.pdfEntries.length) {
+    $('pdfListCaption').textContent = '';
+    $('pdfList').innerHTML = '<div class="pdf-empty">Belum ada PDF yang dibaca hari ini.</div>';
+    renderPdfServiceSplit();
+    return;
+  }
+
+  const sourceList = entries => `<div class="pdf-source-list">${entries.map(({ entry, index }) =>
+    `<span class="pdf-source-item">${escapeHtml(entry.fileName)}
+      <button class="pdf-delete-button" type="button" data-pdf-delete="${index}"
+        aria-label="Hapus ${escapeHtml(entry.resi)} dari ${escapeHtml(entry.fileName)}">×</button>
+    </span>`
+  ).join('')}</div>`;
+  const header = (columns, caption) => {
+    $('pdfListCaption').textContent = caption;
+    return `<table class="pdf-table"><thead><tr>${
+      columns.map(column => `<th>${column}</th>`).join('')
+    }</tr></thead><tbody>`;
+  };
+  let html = '';
+  let visibleCount = 0;
+
+  if (state.pdfFilter === 'all') {
+    visibleCount = view.entries.length;
+    $('pdfListCaption').textContent = `${view.entries.length} label dari ${pdfCount} PDF`;
+    html = `<table class="pdf-table"><thead><tr>
+      <th>No.</th><th>Nomor resi</th><th>PDF sumber</th><th>Aksi</th>
+      </tr></thead><tbody>${view.entries.map(({ entry, index }, rowIndex) => {
+        const focused = state.pdfFocusResi === entry.resi;
+        return `<tr class="${focused ? 'pdf-focus' : ''}">
+          <td>${rowIndex + 1}</td>
+          <td class="pdf-tracking">${escapeHtml(entry.resi)}</td>
+          <td class="pdf-source">${escapeHtml(entry.fileName)}</td>
+          <td><button class="pdf-delete-button" type="button" data-pdf-delete="${index}"
+            aria-label="Hapus ${escapeHtml(entry.resi)}">Hapus</button></td>
+        </tr>`;
+      }).join('')}</tbody></table>`;
+  } else if (state.pdfFilter === 'unique') {
+    const groups = view.trackingGroups;
+    visibleCount = groups.length;
+    html = header(['No.', 'Nomor resi', 'Jumlah label', 'PDF sumber'], `${groups.length} nomor resi berbeda`);
+    html += groups.map(([resi, entries], index) => `
+      <tr class="${state.pdfFocusResi === resi ? 'pdf-focus' : ''}">
+        <td>${index + 1}</td><td class="pdf-tracking">${escapeHtml(resi)}</td>
+        <td>${entries.length}</td><td>${sourceList(entries)}</td>
+      </tr>`).join('') + '</tbody></table>';
+  } else if (state.pdfFilter === 'duplicates') {
+    const groups = view.duplicateGroups;
+    visibleCount = groups.length;
+    html = header(['No.', 'Nomor resi duplikat', 'Jumlah kemunculan', 'Ditemukan di PDF'], `${groups.length} nomor duplikat • sumber ditampilkan per nomor`);
+    html += groups.map(([resi, entries], index) => `
+      <tr id="${state.pdfFocusResi === resi ? 'pdfFocusedRow' : ''}" class="${state.pdfFocusResi === resi ? 'pdf-focus' : ''}">
+        <td>${index + 1}</td><td class="pdf-tracking">${escapeHtml(resi)}</td>
+        <td><span class="pdf-duplicate">${entries.length} kali</span></td>
+        <td>${sourceList(entries)}</td>
+      </tr>`).join('') + '</tbody></table>';
+  } else {
+    const groups = view.pdfs;
+    visibleCount = groups.length;
+    html = header(['No.', 'PDF sumber', 'Jumlah label', 'Nomor resi di PDF'], `${groups.length} PDF berhasil dibaca`);
+    html += groups.map(([, pdf], index) => {
+      return `<tr><td>${index + 1}</td>
+        <td class="pdf-source">${escapeHtml(pdf.fileName)}</td>
+        <td>${pdf.entries.length}</td>
+        <td>${pdf.entries.map(({ entry, index: entryIndex }) =>
+          `<span class="pdf-source-item">${escapeHtml(entry.resi)}
+            <button class="pdf-delete-button" type="button" data-pdf-delete="${entryIndex}"
+              aria-label="Hapus ${escapeHtml(entry.resi)} dari ${escapeHtml(pdf.fileName)}">×</button>
+          </span><br>`
+        ).join('')}</td></tr>`;
+    }).join('') + '</tbody></table>';
+  }
+
+  $('pdfList').innerHTML = visibleCount
+    ? html
+    : '<div class="pdf-empty">Tidak ada hasil yang cocok dengan pencarian ini.</div>';
+  if (state.pdfFocusResi) {
+    const focusedRow = $('pdfFocusedRow');
+    if (focusedRow) focusedRow.scrollIntoView({ block: 'center' });
+    state.pdfFocusResi = '';
+  }
+  renderPdfServiceSplit();
+}
+
+function getPdfServiceViewData() {
+  const counts = { kilat: 0, biasa: 0 };
+  state.pdfEntries.forEach(entry => {
+    counts[getPdfServiceType(entry)]++;
+  });
+  const needle = ($('pdfServiceSearch').value || '').trim().toLocaleLowerCase();
+  const entries = state.pdfEntries
+    .map((entry, index) => ({ entry, index }))
+    .filter(({ entry }) => {
+      const type = getPdfServiceType(entry);
+      const matchesFilter = state.pdfServiceFilter === 'all' || type === state.pdfServiceFilter;
+      const matchesSearch = !needle ||
+        [entry.resi, entry.fileName].some(value => value.toLocaleLowerCase().includes(needle));
+      return matchesFilter && matchesSearch;
+    });
+  return { counts, entries };
+}
+
+function renderPdfServiceSplit() {
+  const { counts, entries } = getPdfServiceViewData();
+  const total = state.pdfEntries.length;
+  const statCard = (filter, number, label, detail, color = '') => `
+    <button class="stat stat-filter ${color} ${state.pdfServiceFilter === filter ? 'active' : ''}"
+      type="button" data-pdf-service-filter="${filter}" aria-pressed="${state.pdfServiceFilter === filter}">
+      <div class="num">${number}</div><div class="lbl">${label}</div>
+      <div class="sub-lbl">${detail}</div>
+    </button>`;
+  $('pdfServiceStats').innerHTML = [
+    statCard('all', total, 'Semua Resi', 'semua label PDF'),
+    statCard('kilat', counts.kilat, 'Pengiriman Kilat', 'layanan kilat terbaca', 'green'),
+    statCard('biasa', counts.biasa, 'Pengiriman Biasa', 'termasuk layanan yang tidak jelas'),
+  ].join('');
+  $('pdfServiceCaption').textContent = `${entries.length} resi ditampilkan`;
+  $('copyPdfServiceList').disabled = entries.length === 0;
+  $('downloadPdfServiceList').disabled = entries.length === 0;
+  if (!total) {
+    $('pdfServiceList').innerHTML = '<div class="pdf-empty">Belum ada PDF yang dibaca hari ini.</div>';
+    return;
+  }
+  $('pdfServiceList').innerHTML = entries.length
+    ? `<table class="pdf-table"><thead><tr>
+        <th>No.</th><th>Jenis pengiriman</th><th>Nomor resi</th><th>PDF sumber</th>
+      </tr></thead><tbody>${entries.map(({ entry }, index) => {
+        const label = getPdfServiceType(entry) === 'kilat' ? 'Kilat' : 'Biasa';
+        return `<tr><td>${index + 1}</td><td>${label}</td>
+          <td class="pdf-tracking">${escapeHtml(entry.resi)}</td>
+          <td class="pdf-source">${escapeHtml(entry.fileName)}</td></tr>`;
+      }).join('')}</tbody></table>`
+    : '<div class="pdf-empty">Tidak ada hasil yang cocok dengan kategori atau pencarian ini.</div>';
+}
+
+function deletePdfEntry(index) {
+  if (!Number.isInteger(index) || index < 0 || index >= state.pdfEntries.length) return;
+  discardPendingResetUndo();
+  const removedEntry = state.pdfEntries[index];
+  state.pdfEntries = state.pdfEntries.filter((_, entryIndex) => entryIndex !== index);
+  if (!state.pdfEntries.length) {
+    state.pdfFilter = 'all';
+    state.pdfFocusResi = '';
+  }
+  showToast(`✅ ${removedEntry.resi} dihapus dari daftar`);
+  renderPdfReader();
+}
+
+function setupPdfReader() {
+  pdfjsLib.GlobalWorkerOptions.workerSrc =
+    new URL('assets/pdfjs/pdf.worker.min.js', document.baseURI).toString();
+  const input = $('pdfFiles');
+  const dropzones = [$('pdfDropzone'), $('servicePdfDropzone')];
+  document.querySelectorAll('[data-pdf-upload-mode]').forEach(button => {
+    button.addEventListener('click', () => {
+      if (state.pdfBusy) return;
+      state.pdfUploadMode = button.dataset.pdfUploadMode;
+      renderPdfUploadMode();
+    });
+  });
+  renderPdfUploadMode();
+  $('pdfStats').addEventListener('click', event => {
+    const card = event.target.closest('[data-pdf-filter]');
+    if (!card) return;
+    state.pdfFilter = card.dataset.pdfFilter;
+    state.pdfFocusResi = '';
+    renderPdfReader();
+  });
+  $('pdfSearch').addEventListener('input', renderPdfReader);
+  $('pdfServiceStats').addEventListener('click', event => {
+    const card = event.target.closest('[data-pdf-service-filter]');
+    if (!card) return;
+    state.pdfServiceFilter = card.dataset.pdfServiceFilter;
+    renderPdfServiceSplit();
+  });
+  $('pdfServiceSearch').addEventListener('input', renderPdfServiceSplit);
+  $('pdfList').addEventListener('click', event => {
+    const deleteButton = event.target.closest('[data-pdf-delete]');
+    if (deleteButton) {
+      deletePdfEntry(Number(deleteButton.dataset.pdfDelete));
+    }
+  });
+  dropzones.forEach(dropzone => {
+    dropzone.addEventListener('click', () => {
+      if (!state.pdfBusy) input.click();
+    });
+    ['dragenter', 'dragover'].forEach(eventName => dropzone.addEventListener(eventName, event => {
+      event.preventDefault();
+      if (!state.pdfBusy) dropzone.classList.add('drag');
+    }));
+    ['dragleave', 'drop'].forEach(eventName => dropzone.addEventListener(eventName, event => {
+      event.preventDefault();
+      dropzone.classList.remove('drag');
+    }));
+    dropzone.addEventListener('drop', event => {
+      if (!state.pdfBusy && event.dataTransfer.files.length) {
+        processPdfFiles(event.dataTransfer.files);
+      }
+    });
+  });
+  input.addEventListener('change', event => {
+    if (event.target.files.length) processPdfFiles(event.target.files);
+    input.value = '';
+  });
+
+  $('copyPdfList').addEventListener('click', async () => {
+    const { resis } = getPdfExportData();
+    if (!resis.length) return;
+    const text = resis.join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      textarea.remove();
+    }
+    showToast(`✅ ${resis.length} resi tersalin dari tampilan yang dipilih`);
+  });
+  $('downloadPdfList').addEventListener('click', () => {
+    const { rows } = getPdfExportData();
+    if (rows.length <= 1) return;
+    const csv = rows.map(row =>
+      row.map(value => `"${String(value).replace(/"/g, '""')}"`).join(',')
+    ).join('\n');
+    const url = URL.createObjectURL(new Blob(['\ufeff' + csv], {
+      type: 'text/csv;charset=utf-8',
+    }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `resi_pdf_${state.pdfFilter}_${state.pdfDate}.csv`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+  $('copyPdfServiceList').addEventListener('click', async () => {
+    const { entries } = getPdfServiceViewData();
+    if (!entries.length) return;
+    const text = entries.map(({ entry }) => entry.resi).join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      textarea.remove();
+    }
+    showToast(`✅ ${entries.length} resi tersalin`);
+  });
+  $('downloadPdfServiceList').addEventListener('click', () => {
+    const { entries } = getPdfServiceViewData();
+    if (!entries.length) return;
+    const rows = [['No.', 'Jenis pengiriman', 'Nomor resi', 'PDF sumber'],
+      ...entries.map(({ entry }, index) => [
+        index + 1,
+        getPdfServiceType(entry) === 'kilat' ? 'Kilat' : 'Biasa',
+        entry.resi,
+        entry.fileName,
+      ])];
+    const csv = rows.map(row =>
+      row.map(value => `"${String(value).replace(/"/g, '""')}"`).join(',')
+    ).join('\n');
+    const url = URL.createObjectURL(new Blob(['\ufeff' + csv], {
+      type: 'text/csv;charset=utf-8',
+    }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `resi_pengiriman_${state.pdfServiceFilter}_${state.pdfDate}.csv`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+  $('clearPdfList').addEventListener('click', () => {
+    if (!confirm('Hapus semua hasil baca PDF untuk hari ini?')) return;
+    discardPendingResetUndo();
+    state.pdfEntries = [];
+    state.pdfDuplicatesSkipped = 0;
+    state.pdfFilter = 'all';
+    state.pdfFocusResi = '';
+    state.pdfServiceFilter = 'all';
+    $('pdfSearch').value = '';
+    $('pdfServiceSearch').value = '';
+    $('pdfErrors').hidden = true;
+    $('pdfErrors').innerHTML = '';
+    $('pdfStatus').textContent = '';
+    renderPdfReader();
+  });
+}
+
+function setupTabs() {
+  const checkerTab = $('checkerTab');
+  const pdfTab = $('pdfTab');
+  const serviceTab = $('serviceTab');
+  const checkerView = $('checkerView');
+  const pdfView = $('pdfView');
+  const serviceView = $('serviceView');
+  const tabs = [
+    { button: checkerTab, view: checkerView },
+    { button: pdfTab, view: pdfView },
+    { button: serviceTab, view: serviceView },
+  ];
+  const selectTab = selectedTab => {
+    tabs.forEach(({ button, view }) => {
+      const selected = button === selectedTab;
+      view.hidden = !selected;
+      button.classList.toggle('active', selected);
+      button.setAttribute('aria-selected', String(selected));
+    });
+  };
+  tabs.forEach(({ button }) => button.addEventListener('click', () => selectTab(button)));
+}
+
+/* ============ RESET ============ */
+let pendingResetUndoSnapshot = null;
+let pendingResetUndoToast = null;
+
+function discardPendingResetUndo() {
+  pendingResetUndoSnapshot = null;
+  if (pendingResetUndoToast) {
+    pendingResetUndoToast.remove();
+    pendingResetUndoToast = null;
+  }
+}
+
+function captureResetSnapshot() {
+  const activeTab = [...document.querySelectorAll('.tab-btn')]
+    .find(button => button.getAttribute('aria-selected') === 'true');
+  return {
+    state: {
+      notepadResi: [...state.notepadResi],
+      notepadSkipped: [...state.notepadSkipped],
+      excelHeaders: [...state.excelHeaders],
+      excelData: state.excelData.map(row => [...row]),
+      excelFileName: state.excelFileName,
+      excelColumn: state.excelColumn,
+      excelDateColumn: state.excelDateColumn,
+      results: state.results,
+      resultsFilter: state.resultsFilter,
+      pdfEntries: state.pdfEntries.map(entry => ({ ...entry })),
+      pdfDuplicatesSkipped: state.pdfDuplicatesSkipped,
+      pdfDate: state.pdfDate,
+      pdfBusy: false,
+      pdfUploadMode: state.pdfUploadMode,
+      pdfFilter: state.pdfFilter,
+      pdfFocusResi: state.pdfFocusResi,
+      pdfServiceFilter: state.pdfServiceFilter,
+    },
+    notepadText: els.notepadText.value,
+    extractMode: els.extractMode.value,
+    txtDropzoneHtml: els.txtDropzone.innerHTML,
+    txtDropzoneHasFile: els.txtDropzone.classList.contains('has-file'),
+    skippedDetailsOpen: els.skippedDetails.open,
+    pdfSearch: $('pdfSearch').value,
+    pdfServiceSearch: $('pdfServiceSearch').value,
+    pdfStatus: $('pdfStatus').textContent,
+    pdfErrorsHtml: $('pdfErrors').innerHTML,
+    pdfErrorsHidden: $('pdfErrors').hidden,
+    activeTabId: activeTab ? activeTab.id : 'checkerTab',
+  };
+}
+
+function restoreResetSnapshot(snapshot) {
+  Object.assign(state, snapshot.state);
+  els.notepadText.value = snapshot.notepadText;
+  els.extractMode.value = snapshot.extractMode;
+  els.txtDropzone.innerHTML = snapshot.txtDropzoneHtml;
+  els.txtDropzone.classList.toggle('has-file', snapshot.txtDropzoneHasFile);
+  els.txtFile.value = '';
+  $('pdfFiles').value = '';
+  $('pdfSearch').value = snapshot.pdfSearch;
+  $('pdfServiceSearch').value = snapshot.pdfServiceSearch;
+  $('pdfStatus').textContent = snapshot.pdfStatus;
+  $('pdfErrors').innerHTML = snapshot.pdfErrorsHtml;
+  $('pdfErrors').hidden = snapshot.pdfErrorsHidden;
+
+  updateNotepadFromText();
+  els.skippedDetails.open = snapshot.skippedDetailsOpen;
+  renderExcelState();
+  els.results.innerHTML = '';
+  if (state.results) renderResults(false);
+  renderPdfUploadMode();
+  renderPdfReader();
+  updateCompareButton();
+  const activeTab = $(snapshot.activeTabId);
+  if (activeTab) activeTab.click();
+}
+
+$('resetBtn').addEventListener('click', () => {
+  if (!confirm('Reset semua data?')) return;
+  discardPendingResetUndo();
+  const snapshot = captureResetSnapshot();
+  els.notepadText.value = '';
+  els.txtFile.value = '';
+  els.excelFile.value = '';
+  $('pdfFiles').value = '';
+  state.notepadResi = [];
+  state.notepadSkipped = [];
+  state.excelHeaders = [];
+  state.excelData = [];
+  state.excelFileName = '';
+  state.excelColumn = 0;
+  state.excelDateColumn = -1;
+  state.results = null;
+  state.resultsFilter = 'all';
+  state.pdfEntries = [];
+  state.pdfDuplicatesSkipped = 0;
+  state.pdfDate = localDateKey();
+  state.pdfUploadMode = 'replace';
+  state.pdfFilter = 'all';
+  state.pdfFocusResi = '';
+  state.pdfServiceFilter = 'all';
+
+  els.notepadCount.textContent = '0 resi terdeteksi';
+  els.notepadCount.classList.remove('has');
+  els.skippedDetails.style.display = 'none';
+  els.skippedDetails.open = false;
+  els.skippedList.textContent = '';
+  els.txtDropzone.innerHTML = '<span>📄 Drag & drop TXT/CSV/Excel di sini, atau klik</span>';
+  els.txtDropzone.classList.remove('has-file');
+
+  renderExcelState();
+  els.results.innerHTML = '';
+  els.extractMode.value = 'auto';
+  $('pdfSearch').value = '';
+  $('pdfServiceSearch').value = '';
+  $('pdfErrors').hidden = true;
+  $('pdfErrors').innerHTML = '';
+  $('pdfStatus').textContent = '';
+  try {
+    localStorage.removeItem(LEGACY_PDF_HISTORY_KEY);
+  } catch (err) {
+    showToast(`⚠️ Data PDF lama tidak bisa dibersihkan dari browser: ${err.message}`, '#ef4444');
+  }
+
+  updateNotepadFromText();
+  renderPdfUploadMode();
+  renderPdfReader();
+  updateCompareButton();
+  pendingResetUndoSnapshot = snapshot;
+  pendingResetUndoToast = showToast('Semua data direset.', null, {
+    label: 'Urungkan',
+    duration: 10000,
+    onClick: () => {
+      if (pendingResetUndoSnapshot !== snapshot) return;
+      pendingResetUndoSnapshot = null;
+      pendingResetUndoToast = null;
+      restoreResetSnapshot(snapshot);
+      showToast('Reset dibatalkan. Data berhasil dipulihkan.');
+    },
+    onDismiss: () => {
+      if (pendingResetUndoSnapshot === snapshot) {
+        pendingResetUndoSnapshot = null;
+        pendingResetUndoToast = null;
+      }
+    },
+  });
+});
+
+/* ============ INIT ============ */
+els.compareBtn.addEventListener('click', compare);
+els.results.addEventListener('click', event => {
+  const card = event.target.closest('[data-results-filter]');
+  if (!card || !state.results) return;
+  const selectedFilter = card.dataset.resultsFilter;
+  state.resultsFilter = selectedFilter !== 'all' && state.resultsFilter === selectedFilter
+    ? 'all'
+    : selectedFilter;
+  renderResults(false);
+});
+$('themeToggle').addEventListener('click', () => {
+  const nextTheme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  applyTheme(nextTheme);
+});
+applyTheme(document.documentElement.dataset.theme);
+setupExcelDropzone();
+setupTxtDropzone();
+setupTabs();
+setupPdfReader();
+initPdfReader();
+updateNotepadFromText();
+</script>
+</body>
+</html>
