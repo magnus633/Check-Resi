@@ -72,6 +72,7 @@
     font-size:12px;font-weight:700;cursor:pointer;transition:.2s}
   .txt-dropzone:hover,.txt-dropzone.drag{border-color:var(--accent);
     background:rgba(56,189,248,.08);color:var(--text)}
+  .txt-dropzone.busy{opacity:.7;cursor:progress}
   .txt-dropzone.has-file{border-style:solid;border-color:var(--green);
     background:rgba(34,197,94,.08);color:var(--drop-success)}
 
@@ -189,7 +190,7 @@
   .tabs{display:flex;gap:8px;margin-bottom:18px;border-bottom:1px solid var(--border)}
   .tab-btn{background:transparent;color:var(--muted);border:1px solid transparent;
     border-bottom:0;padding:10px 16px;border-radius:8px 8px 0 0;font-size:13px;
-    font-weight:700;cursor:pointer}
+    font-weight:700;cursor:pointer;white-space:nowrap}
   .tab-btn:hover{color:var(--text);background:var(--tab-hover)}
   .tab-btn.active{color:var(--accent);background:var(--panel);border-color:var(--border)}
   .workspace-view[hidden]{display:none}
@@ -239,6 +240,8 @@
   .pdf-table th,.pdf-table td{padding:10px 12px;border-bottom:1px solid var(--border)}
   .pdf-table th{position:sticky;top:0;background:var(--panel2);color:var(--muted);z-index:1}
   .pdf-table td:first-child{color:var(--muted);width:48px}
+  .structured-pdf-table{min-width:1200px}
+  .structured-pdf-value{min-width:130px;max-width:280px;white-space:normal;overflow-wrap:anywhere}
   .pdf-tracking{font-family:"SF Mono",Consolas,monospace;font-weight:700;
     user-select:all;white-space:nowrap}
   .pdf-source{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -253,7 +256,8 @@
     .grid{grid-template-columns:1fr}
     .stats{grid-template-columns:repeat(2,1fr)}
     .stat .num{font-size:22px}
-    .tab-btn{flex:1;padding:9px 8px;font-size:12px}
+    .tabs{overflow-x:auto}
+    .tab-btn{flex:0 0 auto;padding:9px 10px;font-size:12px}
     .pdf-table{min-width:560px}
   }
 </style>
@@ -280,6 +284,10 @@
       aria-controls="pdfView" aria-selected="false">📄 Baca PDF Resi</button>
     <button id="serviceTab" class="tab-btn" type="button" role="tab"
       aria-controls="serviceView" aria-selected="false">⚡ Pisah Kilat / Biasa</button>
+    <button id="courierTab" class="tab-btn" type="button" role="tab"
+      aria-controls="courierView" aria-selected="false">🚚 Pisah per Ekspedisi</button>
+    <button id="spreadsheetTab" class="tab-btn" type="button" role="tab"
+      aria-controls="spreadsheetView" aria-selected="false">📊 PDF ke Spreadsheet</button>
   </div>
 
   <div id="checkerView" class="workspace-view" role="tabpanel" aria-labelledby="checkerTab">
@@ -294,7 +302,7 @@
         </select>
       </div>
       <div id="txtDropzone" class="txt-dropzone">
-        <span>📄 Drag & drop TXT/CSV/Excel di sini, atau klik</span>
+        <span>📄 Drag & drop TXT/CSV/spreadsheet/PDF di sini, atau klik</span>
       </div>
       <textarea id="notepadText" placeholder="Paste daftar resi dari notepad di sini...&#10;&#10;Format bebas, contoh:&#10;SPXID06380853880C&#10;1234567890123&#10;JP1234567890 - Budi&#10;ABC123XYZ"></textarea>
       <details id="skippedDetails" class="skipped-details" style="display:none">
@@ -304,8 +312,8 @@
       <div class="panel-foot">
         <span class="count" id="notepadCount">0 resi terdeteksi</span>
         <div>
-          <button class="btn-sm" id="uploadTxtBtn">📁 Upload TXT/CSV/Excel</button>
-          <input type="file" id="txtFile" accept=".txt,.csv,.xlsx,.xls" hidden>
+          <button class="btn-sm" id="uploadTxtBtn">📁 Upload TXT/CSV/spreadsheet/PDF</button>
+          <input type="file" id="txtFile" accept=".txt,.csv,.xlsx,.xls,.xlsm,.xlsb,.ods,.pdf,application/pdf" hidden>
         </div>
       </div>
     </div>
@@ -318,9 +326,9 @@
       </div>
       <div id="excelDropzone" class="dropzone">
         <div class="drop-icon">📄</div>
-        <div>Drag & drop Excel di sini, atau klik</div>
-        <div class="drop-meta">.xlsx / .xls / .csv</div>
-        <input type="file" id="excelFile" accept=".xlsx,.xls,.csv" hidden>
+        <div>Drag & drop spreadsheet di sini, atau klik</div>
+        <div class="drop-meta">.xlsx / .xls / .xlsm / .xlsb / .ods / .csv</div>
+        <input type="file" id="excelFile" accept=".xlsx,.xls,.xlsm,.xlsb,.ods,.csv" hidden>
       </div>
       <div class="excel-meta" id="excelMeta" style="display:none">
         <label>Kolom resi:</label>
@@ -423,6 +431,95 @@
       <div id="pdfServiceList" class="pdf-table-wrap"></div>
     </div>
   </section>
+
+  <section id="courierView" class="workspace-view" role="tabpanel" aria-labelledby="courierTab" hidden>
+    <p class="pdf-intro">Resi hanya dikelompokkan jika cocok dengan ekspedisi terdaftar.
+      Setiap nomor resi hanya masuk satu kategori. Resi yang ekspedisinya belum dikenali
+      tidak dimasukkan ke total terdaftar.</p>
+    <div class="panel">
+      <div class="panel-head">
+        <h2>📄 Tambahkan PDF untuk dikelompokkan</h2>
+        <span class="section-sub">Hasil PDF digunakan bersama tab lainnya</span>
+      </div>
+      <div id="courierPdfDropzone" class="pdf-dropzone">
+        <strong>Tarik PDF ke sini atau klik untuk memilih</strong>
+        <span>Bisa pilih banyak file PDF sekaligus</span>
+      </div>
+      <div class="pdf-mode-control" aria-label="Mode unggah PDF">
+        <span class="section-sub">Mode unggah:</span>
+        <button class="btn-sm active" type="button" data-pdf-upload-mode="replace"
+          aria-pressed="true">Ganti daftar</button>
+        <button class="btn-sm" type="button" data-pdf-upload-mode="add"
+          aria-pressed="false">Tambah ke daftar</button>
+      </div>
+    </div>
+    <div id="pdfCourierStats" class="stats pdf-stats"></div>
+    <p id="pdfCourierUnknown" class="pdf-list-note"></p>
+    <div class="panel">
+      <div class="panel-head">
+        <h2>📋 Resi menurut ekspedisi</h2>
+        <div class="pdf-filter-head">
+          <span id="pdfCourierCaption" class="section-sub"></span>
+          <input id="pdfCourierSearch" type="search" class="mode-select"
+            placeholder="Cari resi atau nama PDF" aria-label="Cari resi atau nama PDF">
+        </div>
+      </div>
+      <div class="panel-foot">
+        <span class="count">Salin atau unduh hasil sesuai ekspedisi dan pencarian.</span>
+        <div class="pdf-actions">
+          <button id="copyPdfCourierList" class="btn-sm" type="button" disabled>📋 Copy resi</button>
+          <button id="downloadPdfCourierList" class="btn-sm" type="button" disabled>⬇ CSV</button>
+        </div>
+      </div>
+      <div id="pdfCourierList" class="pdf-table-wrap"></div>
+    </div>
+  </section>
+
+  <section id="spreadsheetView" class="workspace-view" role="tabpanel" aria-labelledby="spreadsheetTab" hidden>
+    <p class="pdf-intro">Tab ini memproses PDF yang diunggah di sini saja, terpisah dari tab lainnya.
+      Satu baris dibuat untuk setiap nomor resi unik. Data yang tidak terbaca dibiarkan kosong.</p>
+    <div class="panel">
+      <div class="panel-head">
+        <h2>📄 PDF Resi ke Data Rapi</h2>
+        <span class="section-sub">Diproses lokal di browser</span>
+      </div>
+      <div id="spreadsheetPdfDropzone" class="pdf-dropzone">
+        <strong>Tarik PDF ke sini atau klik untuk memilih</strong>
+        <span>Bisa pilih banyak file PDF sekaligus</span>
+        <input id="spreadsheetPdfFiles" type="file" accept=".pdf,application/pdf" multiple hidden>
+      </div>
+      <div class="pdf-mode-control" aria-label="Mode unggah PDF data rapi">
+        <span class="section-sub">Mode unggah:</span>
+        <button class="btn-sm active" type="button" data-spreadsheet-pdf-mode="replace"
+          aria-pressed="true">Ganti daftar</button>
+        <button class="btn-sm" type="button" data-spreadsheet-pdf-mode="add"
+          aria-pressed="false">Tambah ke daftar</button>
+      </div>
+      <div class="panel-foot">
+        <span id="spreadsheetPdfStatus" class="pdf-status" aria-live="polite"></span>
+      </div>
+      <div id="spreadsheetPdfErrors" class="pdf-errors" hidden></div>
+    </div>
+    <div id="spreadsheetPdfStats" class="stats pdf-stats"></div>
+    <div class="panel">
+      <div class="panel-head">
+        <h2>📋 Pratinjau data hasil baca</h2>
+        <div class="pdf-filter-head">
+          <span id="spreadsheetPdfCaption" class="section-sub"></span>
+          <input id="spreadsheetPdfSearch" type="search" class="mode-select"
+            placeholder="Cari resi, nama, atau PDF" aria-label="Cari data PDF">
+        </div>
+      </div>
+      <div class="panel-foot">
+        <span class="count">Pilih format spreadsheet untuk mengunduh semua hasil sesuai pencarian.</span>
+        <div class="pdf-actions">
+          <button id="exportStructuredXlsx" class="btn-sm" type="button" disabled>⬇ Excel (.xlsx)</button>
+          <button id="exportStructuredOds" class="btn-sm" type="button" disabled>⬇ Spreadsheet (.ods)</button>
+        </div>
+      </div>
+      <div id="spreadsheetPdfList" class="pdf-table-wrap"></div>
+    </div>
+  </section>
 </div>
 
 <script>
@@ -445,6 +542,11 @@ const state = {
   pdfFilter: 'all',
   pdfFocusResi: '',
   pdfServiceFilter: 'all',
+  pdfCourierFilter: 'all',
+  spreadsheetPdfEntries: [],
+  spreadsheetPdfDuplicatesSkipped: 0,
+  spreadsheetPdfBusy: false,
+  spreadsheetPdfUploadMode: 'replace',
 };
 
 const $ = id => document.getElementById(id);
@@ -550,7 +652,7 @@ function extractPdfResis(text) {
     1,
   );
   addMatches(
-    /\b(?:SPXID|SPX|JNE|CGK|SICEPAT|ANTERAJA|NINJA|LION|REX|POS|PAX|ESL|FLASH|WAHANA|SAP|JTS|JTT|JX|JP|JT|MP|IDX?)[A-Z0-9]{5,}\b/gi,
+    /\b(?:SPXID|SPX|JTC|JTR|GOSEND|GRAB|MAXIM|LALAMOVE|TIKI|JNE|CGK|SICEPAT|ANTERAJA|NINJA|LION|REX|POS|PAX|ESL|FLASH|WAHANA|SAP|JTS|JTT|JX|JP|JT|MP|IDX?)[A-Z0-9]{5,}\b/gi,
     0,
   );
 
@@ -644,17 +746,60 @@ els.notepadText.addEventListener('input', updateNotepadFromText);
 els.extractMode.addEventListener('change', updateNotepadFromText);
 
 async function loadTxtFile(file) {
+  if (els.txtFile.disabled) return;
   discardPendingResetUndo();
   const name = file.name.toLowerCase();
-  const isSpreadsheet = name.endsWith('.xlsx') || name.endsWith('.xls');
-  if (!name.endsWith('.txt') && !name.endsWith('.csv') && !isSpreadsheet) {
-    showToast('⚠️ Pilih file TXT, CSV, XLSX, atau XLS', '#ef4444');
+  const isPdf = file.type === 'application/pdf' || name.endsWith('.pdf');
+  const isSpreadsheet = ['.xlsx', '.xls', '.xlsm', '.xlsb', '.ods']
+    .some(extension => name.endsWith(extension));
+  if (!name.endsWith('.txt') && !name.endsWith('.csv') && !isSpreadsheet && !isPdf) {
+    showToast('⚠️ Pilih file TXT, CSV, spreadsheet, atau PDF', '#ef4444');
     return;
   }
 
+  const previousDropzoneHtml = els.txtDropzone.innerHTML;
+  els.txtFile.disabled = true;
+  $('uploadTxtBtn').disabled = true;
+  els.txtDropzone.classList.add('busy');
+  let pdfPageWarnings = [];
   try {
     let resiText;
-    if (name.endsWith('.csv')) {
+    let pdfDuplicatesSkipped = 0;
+    if (isPdf) {
+      const entries = await extractResisFromPdf(file, (pageNumber, pageCount, needsOcr, warning) => {
+        if (warning) {
+          pdfPageWarnings.push(`Halaman ${pageNumber}: ${warning}`);
+          els.txtDropzone.textContent = `⚠️ ${file.name} — OCR bermasalah di halaman ${pageNumber}`;
+          return;
+        }
+        els.txtDropzone.textContent = pageCount
+          ? `⏳ ${needsOcr ? 'OCR' : 'Membaca'} ${file.name} — halaman ${pageNumber}/${pageCount}`
+          : `⏳ Memuat PDF ${file.name} (${formatPdfFileSize(file.size)})`;
+      });
+      const uniquePdfResis = [...new Map(entries.map(({ resi }) => [
+        resi.toLocaleUpperCase(),
+        resi,
+      ])).values()];
+      const existingResis = new Set(
+        extractResi(els.notepadText.value, els.extractMode.value).resi
+          .map(resi => resi.toLocaleUpperCase())
+      );
+      const newResis = uniquePdfResis.filter(resi =>
+        !existingResis.has(resi.toLocaleUpperCase())
+      );
+      pdfDuplicatesSkipped = entries.length - newResis.length;
+      resiText = newResis.join('\n');
+      if (!resiText) {
+        els.txtDropzone.classList.add('has-file');
+        els.txtDropzone.textContent = `✅ ${file.name} — tidak ada resi baru`;
+        updateNotepadFromText();
+        showToast(`⚠️ Tidak ada resi baru. ${pdfDuplicatesSkipped} duplikat dilewati.`);
+        if (pdfPageWarnings.length) {
+          showToast(summarizePdfPageWarnings(file.name, pdfPageWarnings), '#ef4444');
+        }
+        return;
+      }
+    } else if (name.endsWith('.csv')) {
       const fileText = (await file.text()).replace(/^\ufeff/, '').trim();
       resiText = extractResiFromCsv(fileText);
     } else if (isSpreadsheet) {
@@ -676,9 +821,19 @@ async function loadTxtFile(file) {
     els.txtDropzone.classList.add('has-file');
     els.txtDropzone.innerHTML = `<span>✅ ${escapeHtml(file.name)}</span>`;
     updateNotepadFromText();
-    showToast(`✅ ${file.name} ditambahkan ke daftar resi`);
+    showToast(isPdf
+      ? `✅ ${new Set(resiText.split(/\r?\n/)).size} resi PDF ditambahkan. ${pdfDuplicatesSkipped} duplikat dilewati.`
+      : `✅ ${file.name} ditambahkan ke daftar resi`);
+    if (pdfPageWarnings.length) {
+      showToast(summarizePdfPageWarnings(file.name, pdfPageWarnings), '#ef4444');
+    }
   } catch (err) {
-    showToast(`⚠️ Gagal baca file: ${err.message}`, '#ef4444');
+    if (isPdf) els.txtDropzone.innerHTML = previousDropzoneHtml;
+    showToast(`⚠️ Gagal baca file: ${getFileErrorMessage(err)}`, '#ef4444');
+  } finally {
+    els.txtFile.disabled = false;
+    $('uploadTxtBtn').disabled = false;
+    els.txtDropzone.classList.remove('busy');
   }
 }
 
@@ -788,8 +943,8 @@ function renderExcelState() {
   if (!state.excelFileName) {
     setExcelDropzoneContent(
       `<div class="drop-icon">📄</div>
-      <div>Drag & drop Excel di sini, atau klik</div>
-      <div class="drop-meta">.xlsx / .xls / .csv</div>`
+      <div>Drag & drop spreadsheet di sini, atau klik</div>
+      <div class="drop-meta">.xlsx / .xls / .xlsm / .xlsb / .ods / .csv</div>`
     );
     els.excelDropzone.classList.remove('has-file');
     els.excelMeta.style.display = 'none';
@@ -1291,6 +1446,26 @@ function downloadList(key) {
 
 /* ============ PDF RESI READER ============ */
 const LEGACY_PDF_HISTORY_KEY = 'cekresi-pdf-reader-today';
+const PDF_COURIERS = [
+  { id: 'jne-express', label: 'JNE Express', text: /\bJNE(?:\s+EXPRESS)?\b/i, tracking: /^JNE/i },
+  { id: 'jnt-express', label: 'J&T Express', text: /\bJ\s+AND\s+T(?:\s+EXPRESS)?\b|\bJNT\s+EXPRESS\b/i, tracking: /^(?:JX|JT(?!C|R))/i },
+  { id: 'sicepat', label: 'SiCepat Ekspres', text: /\bSI\s*CEPAT(?:\s+EKSPRES|EXPRESS)?\b/i, tracking: /^SICEPAT/i },
+  { id: 'pos-indonesia', label: 'Pos Indonesia', text: /\bPOS\s+INDONESIA\b/i, tracking: /^POS/i },
+  { id: 'tiki', label: 'TIKI', text: /\bTIKI\b/i, tracking: /^TIKI/i },
+  { id: 'anteraja', label: 'Anteraja', text: /\bANTERAJA\b/i, tracking: /^ANTERAJA/i },
+  { id: 'ninja-xpress', label: 'Ninja Xpress', text: /\bNINJA(?:\s+XPRESS)?\b/i, tracking: /^NINJA/i },
+  { id: 'lion-parcel', label: 'Lion Parcel', text: /\bLION\s+PARCEL\b/i, tracking: /^LION/i },
+  { id: 'sapx-express', label: 'SAPX Express', text: /\bSAPX?(?:\s+EXPRESS)?\b/i, tracking: /^SAP/i },
+  { id: 'wahana', label: 'Wahana', text: /\bWAHANA\b/i, tracking: /^WAHANA/i },
+  { id: 'paxel', label: 'Paxel', text: /\bPAXEL\b/i, tracking: /^PAX/i },
+  { id: 'spx-express', label: 'SPX Express', text: /\bSPX(?:\s+EXPRESS)?\b|\bSHOPEE\s+EXPRESS\b/i, tracking: /^SPX/i },
+  { id: 'gosend', label: 'GoSend', text: /\bGO\s*SEND\b/i, tracking: /^GOSEND/i },
+  { id: 'grabexpress', label: 'GrabExpress', text: /\bGRAB\s*EXPRESS\b/i, tracking: /^GRAB/i },
+  { id: 'maxim', label: 'Maxim', text: /\bMAXIM\b/i, tracking: /^MAXIM/i },
+  { id: 'jnt-cargo', label: 'J&T Cargo', text: /\bJ\s+AND\s+T\s+CARGO\b|\bJTCARGO?\b/i, tracking: /^JTC/i },
+  { id: 'jne-trucking', label: 'JNE Trucking (JTR)', text: /\bJNE\s+TRUCK(?:ING)?\b|\bJTR\b/i, tracking: /^JTR/i },
+  { id: 'lalamove', label: 'Lalamove', text: /\bLALAMOVE\b/i, tracking: /^LALAMOVE/i },
+];
 
 function localDateKey(date = new Date()) {
   const year = date.getFullYear();
@@ -1327,6 +1502,29 @@ function renderPdfUploadMode() {
   });
 }
 
+function formatPdfFileSize(bytes) {
+  const megabytes = bytes / 1000000;
+  return megabytes >= 1000
+    ? `${(megabytes / 1000).toFixed(1)} GB`
+    : `${megabytes >= 100 ? Math.round(megabytes) : megabytes.toFixed(1)} MB`;
+}
+
+function getFileErrorMessage(error) {
+  if (typeof error === 'string' && error.trim()) return error;
+  if (error && typeof error.message === 'string' && error.message.trim()) return error.message;
+  if (error && typeof error.reason === 'string' && error.reason.trim()) return error.reason;
+  if (error && typeof error.name === 'string' && error.name.trim()) return error.name;
+  return 'Kesalahan tidak diketahui saat membaca file.';
+}
+
+function summarizePdfPageWarnings(fileName, warnings) {
+  const examples = warnings.slice(0, 4).join('; ');
+  const remaining = warnings.length - 4;
+  return `${fileName}: ${warnings.length} peringatan pembacaan. ${examples}${
+    remaining > 0 ? `; dan ${remaining} peringatan lainnya` : ''
+  }`;
+}
+
 async function createPdfOcrWorker() {
   if (!window.Tesseract) throw new Error('Library OCR tidak berhasil dimuat.');
   return Tesseract.createWorker('ind+eng', Tesseract.OEM.LSTM_ONLY, {
@@ -1334,11 +1532,21 @@ async function createPdfOcrWorker() {
     corePath: new URL('assets/tesseract/core/tesseract-core.wasm.js', document.baseURI).href,
     langPath: new URL('assets/tesseract/lang', document.baseURI).href,
     gzip: true,
+    workerBlobURL: false,
   });
 }
 
 async function extractPdfPageTextWithOcr(page, worker) {
-  const viewport = page.getViewport({ scale: 2 });
+  const maxDimension = 2800;
+  const preferredScale = 1.5;
+  const initialViewport = page.getViewport({ scale: preferredScale });
+  const largestDimension = Math.max(initialViewport.width, initialViewport.height);
+  const scale = largestDimension > maxDimension
+    ? preferredScale * maxDimension / largestDimension
+    : preferredScale;
+  const viewport = scale === preferredScale
+    ? initialViewport
+    : page.getViewport({ scale });
   const canvas = document.createElement('canvas');
   canvas.width = Math.ceil(viewport.width);
   canvas.height = Math.ceil(viewport.height);
@@ -1355,47 +1563,102 @@ async function extractPdfPageTextWithOcr(page, worker) {
   }
 }
 
-async function extractResisFromPdf(file, onOcrProgress = () => {}) {
+async function extractResisFromPdf(file, onPageProgress = () => {}) {
   if (!window.pdfjsLib) throw new Error('Library pembaca PDF tidak berhasil dimuat.');
+  onPageProgress(0, 0, false);
   const buffer = await file.arrayBuffer();
   const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buffer) }).promise;
   const entries = [];
   let ocrWorker = null;
+  let ocrUnavailableMessage = '';
   try {
     for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
-      const page = await pdf.getPage(pageNumber);
-      const content = await page.getTextContent();
-      let pageText = content.items
-        .map(item => item.str || '')
-        .filter(Boolean)
-        .join('\n');
+      let page = null;
+      try {
+        page = await pdf.getPage(pageNumber);
+        const content = await page.getTextContent();
+        let pageText = content.items
+          .map(item => item.str || '')
+          .filter(Boolean)
+          .join('\n');
 
-      const needsOcr = pageText.trim().length < 160
-        || !extractPdfResis(pageText).length
-        || !/\bpenerima\s*:/i.test(pageText);
-      if (needsOcr) {
-        onOcrProgress(pageNumber, pdf.numPages);
-        if (!ocrWorker) ocrWorker = await createPdfOcrWorker();
-        const ocrText = (await extractPdfPageTextWithOcr(page, ocrWorker))
-          .replace(/\bSPX1D(?=[A-Z0-9]{8,}\b)/gi, 'SPXID');
-        pageText = `${pageText}\n${ocrText}`;
+        let pageResis = extractPdfResis(pageText);
+        const needsOcr = pageText.trim().length < 160 || !pageResis.length;
+        onPageProgress(pageNumber, pdf.numPages, needsOcr);
+        if (needsOcr) {
+          if (!ocrWorker && !ocrUnavailableMessage) {
+            try {
+              ocrWorker = await createPdfOcrWorker();
+            } catch (error) {
+              ocrUnavailableMessage = getFileErrorMessage(error);
+            }
+          }
+          if (ocrUnavailableMessage) {
+            onPageProgress(pageNumber, pdf.numPages, false,
+              `Worker OCR tidak tersedia: ${ocrUnavailableMessage}`);
+          } else {
+            try {
+              const ocrText = (await extractPdfPageTextWithOcr(page, ocrWorker))
+                .replace(/\bSPX1D(?=[A-Z0-9]{8,}\b)/gi, 'SPXID');
+              pageText = `${pageText}\n${ocrText}`;
+              pageResis = extractPdfResis(pageText);
+            } catch (error) {
+              onPageProgress(pageNumber, pdf.numPages, false,
+                `OCR halaman gagal: ${getFileErrorMessage(error)}`);
+            }
+          }
+        }
+
+        const serviceType = classifyPdfService(pageText);
+        const completeSpXResis = new Set(
+          pageResis
+            .filter(resi => /^SPXID\d{11}C$/i.test(resi))
+            .map(resi => resi.slice(0, -1))
+        );
+        const uniquePageResis = pageResis.filter(resi => !completeSpXResis.has(resi));
+        const courier = classifyPdfCourier(pageText, uniquePageResis);
+        const labelFields = extractPdfLabelFields(pageText);
+        entries.push(...uniquePageResis.map(resi => ({
+          resi,
+          serviceType,
+          courier,
+          ...labelFields,
+        })));
+      } catch (error) {
+        onPageProgress(pageNumber, pdf.numPages, false,
+          `Halaman gagal dibaca: ${getFileErrorMessage(error)}`);
+      } finally {
+        if (page) {
+          try {
+            page.cleanup();
+          } catch (error) {
+            onPageProgress(pageNumber, pdf.numPages, false,
+              `Pembersihan halaman gagal: ${getFileErrorMessage(error)}`);
+          }
+        }
       }
 
-      const serviceType = classifyPdfService(pageText);
-      const pageResis = extractPdfResis(pageText);
-      const completeSpXResis = new Set(
-        pageResis
-          .filter(resi => /^SPXID\d{11}C$/i.test(resi))
-          .map(resi => resi.slice(0, -1))
-      );
-      const uniquePageResis = pageResis.filter(resi => !completeSpXResis.has(resi));
-      entries.push(...uniquePageResis.map(resi => ({ resi, serviceType })));
+      if (pageNumber % 10 === 0) {
+        await new Promise(resolve => setTimeout(resolve, 0));
+      }
     }
   } finally {
     try {
-      if (ocrWorker) await ocrWorker.terminate();
+      if (ocrWorker) {
+        try {
+          await ocrWorker.terminate();
+        } catch (error) {
+          onPageProgress(pdf.numPages, pdf.numPages, false,
+            `Pembersihan worker OCR gagal: ${getFileErrorMessage(error)}`);
+        }
+      }
     } finally {
-      await pdf.destroy();
+      try {
+        await pdf.destroy();
+      } catch (error) {
+        onPageProgress(pdf.numPages, pdf.numPages, false,
+          `Pembersihan PDF gagal: ${getFileErrorMessage(error)}`);
+      }
     }
   }
 
@@ -1415,6 +1678,127 @@ function classifyPdfService(text) {
   const recipient = text.match(/\bpenerima[ \t]*:[ \t]*([\s\S]*?)(?=\bpengirim[ \t]*:|$)/i);
   const recipientText = recipient ? recipient[1] : '';
   return /\b(?:RDC|NDC|DC)\b/i.test(recipientText) ? 'kilat' : 'biasa';
+}
+
+const PDF_FIELD_LABEL_PATTERN = [
+  'nama(?:\\s+(?:pengirim|penerima|sender|recipient))?',
+  '(?:sender|recipient)\\s+name',
+  'penerima',
+  'pengirim',
+  'sender',
+  'recipient',
+  'alamat(?:\\s+(?:pengirim|penerima|sender|recipient))?',
+  'address(?:\\s+(?:sender|recipient))?',
+  'jalan',
+  'no\\.?\\s*(?:hp|handphone|telp|telepon)',
+  'nomor\\s*(?:hp|telepon)',
+  'telp\\.?|telepon|phone|mobile|whatsapp|wa',
+  'tanggal(?:\\s+(?:pengiriman|kirim|pesanan))?',
+  'tgl(?:\\s+(?:pengiriman|kirim))?',
+  'ship\\s*date|order\\s*date|date',
+  'no\\.?\\s*(?:resi|awb)|nomor\\s*(?:resi|awb)|tracking',
+  'layanan|service|ekspedisi|courier',
+].join('|');
+
+function cleanPdfFieldValue(value) {
+  const nestedLabel = new RegExp(
+    `\\s+(?=(?:${PDF_FIELD_LABEL_PATTERN})\\s*[:：])[^\\n]*$`,
+    'i',
+  );
+  return String(value || '')
+    .replace(nestedLabel, '')
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s:：-]+|[\s:：-]+$/g, '')
+    .trim();
+}
+
+function extractPdfLabeledValue(text, labels) {
+  const lines = String(text || '').split(/\r?\n/);
+  const linePattern = new RegExp(`^\\s*(?:${labels.join('|')})\\s*[:：]\\s*(.*)$`, 'i');
+  const labelOnlyPattern = new RegExp(`^\\s*(?:${PDF_FIELD_LABEL_PATTERN})\\s*[:：]`, 'i');
+  for (let index = 0; index < lines.length; index++) {
+    const match = lines[index].match(linePattern);
+    if (!match) continue;
+
+    let value = match[1];
+    if (!value.trim()) {
+      const nextLine = lines.slice(index + 1).find(line => line.trim());
+      if (nextLine && !labelOnlyPattern.test(nextLine)) value = nextLine;
+    }
+    value = cleanPdfFieldValue(value);
+    if (value) return value;
+  }
+  return '';
+}
+
+function extractPdfPartyBlock(text, party) {
+  const sender = party === 'sender';
+  const partyPattern = sender ? '\\b(?:pengirim|sender)\\s*[:：]' : '\\b(?:penerima|recipient)\\s*[:：]';
+  const otherPattern = sender ? '\\b(?:penerima|recipient)\\s*[:：]' : '\\b(?:pengirim|sender)\\s*[:：]';
+  const startMatch = new RegExp(partyPattern, 'i').exec(text);
+  if (!startMatch) return '';
+
+  const start = startMatch.index + startMatch[0].length;
+  const nextParty = new RegExp(otherPattern, 'i').exec(text.slice(start));
+  return text.slice(start, nextParty ? start + nextParty.index : undefined);
+}
+
+function extractPdfPartyName(block, party) {
+  const explicitName = party === 'sender'
+    ? extractPdfLabeledValue(block, ['nama\\s+(?:pengirim|sender)', 'sender\\s+name', 'nama', 'name'])
+    : extractPdfLabeledValue(block, ['nama\\s+(?:penerima|recipient)', 'recipient\\s+name', 'nama', 'name']);
+  if (explicitName) return explicitName;
+
+  const firstValue = String(block || '').split(/\r?\n/)
+    .map(line => cleanPdfFieldValue(line))
+    .find(Boolean);
+  return firstValue || '';
+}
+
+function extractPdfLabelFields(text) {
+  const senderBlock = extractPdfPartyBlock(text, 'sender');
+  const recipientBlock = extractPdfPartyBlock(text, 'recipient');
+  const phoneLabels = [
+    'no\\.?\\s*(?:hp|handphone|telp|telepon)',
+    'nomor\\s*(?:hp|telepon)',
+    'telp\\.?', 'telepon', 'phone', 'mobile', 'whatsapp', 'wa',
+  ];
+  const addressLabels = ['alamat(?:\\s+(?:pengirim|penerima|sender|recipient))?', 'address', 'jalan'];
+
+  return {
+    senderName: extractPdfLabeledValue(text, [
+      'nama\\s+(?:pengirim|sender)', 'sender\\s+name',
+    ]) || extractPdfPartyName(senderBlock, 'sender'),
+    senderPhone: extractPdfLabeledValue(senderBlock, phoneLabels),
+    senderAddress: extractPdfLabeledValue(senderBlock, addressLabels),
+    recipientName: extractPdfLabeledValue(text, [
+      'nama\\s+(?:penerima|recipient)', 'recipient\\s+name',
+    ]) || extractPdfPartyName(recipientBlock, 'recipient'),
+    recipientPhone: extractPdfLabeledValue(recipientBlock, phoneLabels),
+    recipientAddress: extractPdfLabeledValue(recipientBlock, addressLabels),
+    date: extractPdfLabeledValue(text, [
+      'tanggal\\s*(?:pengiriman|kirim|pesanan)?',
+      'tgl\\s*(?:pengiriman|kirim)?',
+      'ship\\s*date', 'order\\s*date', 'date',
+    ]),
+  };
+}
+
+function classifyPdfCourier(text, resis) {
+  const normalizedText = text.toLocaleUpperCase().replace(/&/g, ' AND ');
+  const jntCargo = PDF_COURIERS.find(courier => courier.id === 'jnt-cargo');
+  const jneTrucking = PDF_COURIERS.find(courier => courier.id === 'jne-trucking');
+  if (jntCargo.text.test(normalizedText)) return jntCargo.id;
+  if (jneTrucking.text.test(normalizedText)) return jneTrucking.id;
+
+  const textMatches = PDF_COURIERS.filter(courier => courier.text.test(normalizedText));
+  if (textMatches.length === 1) return textMatches[0].id;
+  if (textMatches.length > 1) return null;
+
+  const trackingMatches = PDF_COURIERS.filter(courier =>
+    resis.some(resi => courier.tracking.test(resi))
+  );
+  return trackingMatches.length === 1 ? trackingMatches[0].id : null;
 }
 
 function getPdfServiceType(entry) {
@@ -1443,9 +1827,11 @@ async function processPdfFiles(fileList) {
   state.pdfFilter = 'all';
   state.pdfFocusResi = '';
   state.pdfServiceFilter = 'all';
+  state.pdfCourierFilter = 'all';
   $('pdfSearch').value = '';
   $('pdfServiceSearch').value = '';
-  const dropzones = [$('pdfDropzone'), $('servicePdfDropzone')];
+  $('pdfCourierSearch').value = '';
+  const dropzones = [$('pdfDropzone'), $('servicePdfDropzone'), $('courierPdfDropzone')];
   dropzones.forEach(dropzone => dropzone.classList.add('busy'));
   $('pdfFiles').disabled = true;
   $('resetBtn').disabled = true;
@@ -1457,16 +1843,28 @@ async function processPdfFiles(fileList) {
   const errors = [];
   let added = 0;
   let duplicatesSkipped = 0;
+  let processedFiles = 0;
 
   try {
     for (let index = 0; index < files.length; index++) {
       const file = files[index];
+      const pageWarnings = [];
       $('pdfStatus').textContent = `Membaca ${index + 1}/${files.length}: ${file.name}`;
       try {
-        const entries = await extractResisFromPdf(file, (pageNumber, pageCount) => {
-          $('pdfStatus').textContent =
-            `OCR ${index + 1}/${files.length}: ${file.name} — halaman ${pageNumber}/${pageCount}`;
+        const entries = await extractResisFromPdf(file, (pageNumber, pageCount, needsOcr, warning) => {
+          if (warning) {
+            pageWarnings.push(`Halaman ${pageNumber}: ${warning}`);
+            $('pdfStatus').textContent = `Peringatan ${file.name} — halaman ${pageNumber}`;
+            return;
+          }
+          $('pdfStatus').textContent = pageCount
+            ? `${needsOcr ? 'OCR' : 'Membaca'} ${index + 1}/${files.length}: ${file.name} — halaman ${pageNumber}/${pageCount}`
+            : `Memuat PDF ${index + 1}/${files.length}: ${file.name} (${formatPdfFileSize(file.size)})`;
         });
+        processedFiles++;
+        if (pageWarnings.length) {
+          errors.push(summarizePdfPageWarnings(file.name, pageWarnings));
+        }
         const pdfId = `${Date.now()}-${index}-${Math.random().toString(36).slice(2)}`;
         const uniqueEntries = entries.filter(entry => {
           const key = entry.resi.trim().toLocaleUpperCase();
@@ -1484,7 +1882,7 @@ async function processPdfFiles(fileList) {
         })));
         added += uniqueEntries.length;
       } catch (err) {
-        errors.push(`${file.name}: ${err.message}`);
+        errors.push(`${file.name}: ${getFileErrorMessage(err)}`);
       }
     }
 
@@ -1493,12 +1891,12 @@ async function processPdfFiles(fileList) {
       ? ` ${duplicatesSkipped} resi duplikat dilewati.`
       : '';
     $('pdfStatus').textContent = added
-      ? `${added} resi unik ditambahkan dari ${files.length - errors.length} PDF.${skippedMessage}`
+      ? `${added} resi unik ditambahkan dari ${processedFiles} PDF.${skippedMessage}`
       : duplicatesSkipped
         ? `Tidak ada resi baru.${skippedMessage}`
         : 'Tidak ada resi yang berhasil ditambahkan.';
     if (errors.length) {
-      $('pdfErrors').innerHTML = `<strong>File yang gagal dibaca:</strong><ul>${
+      $('pdfErrors').innerHTML = `<strong>Peringatan pembacaan:</strong><ul>${
         errors.map(message => `<li>${escapeHtml(message)}</li>`).join('')
       }</ul>`;
       $('pdfErrors').hidden = false;
@@ -1510,9 +1908,263 @@ async function processPdfFiles(fileList) {
     state.pdfBusy = false;
     dropzones.forEach(dropzone => dropzone.classList.remove('busy'));
     $('pdfFiles').disabled = false;
-    $('resetBtn').disabled = false;
+    $('resetBtn').disabled = state.spreadsheetPdfBusy;
     renderPdfUploadMode();
     renderPdfReader();
+  }
+}
+
+const STRUCTURED_PDF_COLUMNS = [
+  { key: 'resi', label: 'Nomor Resi' },
+  { key: 'courier', label: 'Ekspedisi' },
+  { key: 'senderName', label: 'Nama Pengirim' },
+  { key: 'senderPhone', label: 'Telepon Pengirim' },
+  { key: 'senderAddress', label: 'Alamat Pengirim' },
+  { key: 'recipientName', label: 'Nama Penerima' },
+  { key: 'recipientPhone', label: 'Telepon Penerima' },
+  { key: 'recipientAddress', label: 'Alamat Penerima' },
+  { key: 'date', label: 'Tanggal Kirim' },
+  { key: 'serviceType', label: 'Jenis Layanan' },
+  { key: 'fileName', label: 'Nama File PDF' },
+];
+
+function getStructuredPdfCell(entry, key) {
+  if (key === 'courier') {
+    const courier = PDF_COURIERS.find(item => item.id === entry.courier);
+    return courier ? courier.label : '';
+  }
+  if (key === 'serviceType') {
+    return entry.serviceType === 'kilat' ? 'Kilat' : entry.serviceType === 'biasa' ? 'Biasa' : '';
+  }
+  return entry[key] || '';
+}
+
+function getStructuredPdfViewData() {
+  const needle = ($('spreadsheetPdfSearch').value || '').trim().toLocaleLowerCase();
+  const entries = state.spreadsheetPdfEntries
+    .map((entry, index) => ({ entry, index }))
+    .filter(({ entry }) => !needle || STRUCTURED_PDF_COLUMNS.some(column =>
+      String(getStructuredPdfCell(entry, column.key)).toLocaleLowerCase().includes(needle)
+    ));
+  return { entries };
+}
+
+function renderStructuredPdfUploadMode() {
+  document.querySelectorAll('[data-spreadsheet-pdf-mode]').forEach(button => {
+    const selected = button.dataset.spreadsheetPdfMode === state.spreadsheetPdfUploadMode;
+    button.classList.toggle('active', selected);
+    button.setAttribute('aria-pressed', String(selected));
+    button.disabled = state.spreadsheetPdfBusy;
+  });
+}
+
+function setupStructuredPdfTab() {
+  const input = $('spreadsheetPdfFiles');
+  const dropzone = $('spreadsheetPdfDropzone');
+
+  document.querySelectorAll('[data-spreadsheet-pdf-mode]').forEach(button => {
+    button.addEventListener('click', () => {
+      if (state.spreadsheetPdfBusy) return;
+      state.spreadsheetPdfUploadMode = button.dataset.spreadsheetPdfMode;
+      renderStructuredPdfUploadMode();
+    });
+  });
+
+  dropzone.addEventListener('click', () => {
+    if (!state.spreadsheetPdfBusy) input.click();
+  });
+  ['dragenter', 'dragover'].forEach(eventName => dropzone.addEventListener(eventName, event => {
+    event.preventDefault();
+    if (!state.spreadsheetPdfBusy) dropzone.classList.add('drag');
+  }));
+  ['dragleave', 'drop'].forEach(eventName => dropzone.addEventListener(eventName, event => {
+    event.preventDefault();
+    dropzone.classList.remove('drag');
+  }));
+  dropzone.addEventListener('drop', event => {
+    if (!state.spreadsheetPdfBusy && event.dataTransfer.files.length) {
+      processStructuredPdfFiles(event.dataTransfer.files);
+    }
+  });
+  input.addEventListener('change', event => {
+    if (event.target.files.length) processStructuredPdfFiles(event.target.files);
+    input.value = '';
+  });
+  $('spreadsheetPdfSearch').addEventListener('input', renderStructuredPdfReader);
+  $('exportStructuredXlsx').addEventListener('click', () => downloadStructuredPdfSpreadsheet('xlsx'));
+  $('exportStructuredOds').addEventListener('click', () => downloadStructuredPdfSpreadsheet('ods'));
+  renderStructuredPdfUploadMode();
+  renderStructuredPdfReader();
+}
+
+function renderStructuredPdfReader() {
+  const { entries } = getStructuredPdfViewData();
+  const pdfCount = new Set(state.spreadsheetPdfEntries.map(entry => entry.fileName)).size;
+  const statCard = (number, label, detail, color = '') => `
+    <div class="stat ${color}">
+      <div class="num">${number}</div><div class="lbl">${label}</div>
+      <div class="sub-lbl">${detail}</div>
+    </div>`;
+  $('spreadsheetPdfStats').innerHTML = [
+    statCard(state.spreadsheetPdfEntries.length, 'Total Resi Unik', 'satu baris per nomor resi', 'green'),
+    statCard(state.spreadsheetPdfDuplicatesSkipped, 'Duplikat Dilewati', 'nomor yang sama hanya disimpan sekali', 'yellow'),
+    statCard(pdfCount, 'PDF Dibaca', 'file yang berhasil diproses'),
+  ].join('');
+  $('spreadsheetPdfCaption').textContent =
+    `${entries.length} dari ${state.spreadsheetPdfEntries.length} resi ditampilkan`;
+  $('exportStructuredXlsx').disabled = entries.length === 0 || state.spreadsheetPdfBusy;
+  $('exportStructuredOds').disabled = entries.length === 0 || state.spreadsheetPdfBusy;
+
+  if (!state.spreadsheetPdfEntries.length) {
+    $('spreadsheetPdfList').innerHTML =
+      '<div class="pdf-empty">Belum ada PDF yang diproses di tab ini.</div>';
+    return;
+  }
+  $('spreadsheetPdfList').innerHTML = entries.length
+    ? `<table class="pdf-table structured-pdf-table"><thead><tr>
+        <th>No.</th>${STRUCTURED_PDF_COLUMNS.map(column => `<th>${column.label}</th>`).join('')}
+      </tr></thead><tbody>${entries.map(({ entry }, index) => `
+        <tr><td>${index + 1}</td>${STRUCTURED_PDF_COLUMNS.map(column =>
+          `<td class="${column.key === 'resi' ? 'pdf-tracking' : 'structured-pdf-value'}">${
+            escapeHtml(getStructuredPdfCell(entry, column.key))
+          }</td>`
+        ).join('')}</tr>
+      `).join('')}</tbody></table>`
+    : '<div class="pdf-empty">Tidak ada hasil yang cocok dengan pencarian.</div>';
+}
+
+async function processStructuredPdfFiles(fileList) {
+  if (state.spreadsheetPdfBusy) return;
+  const files = [...fileList].filter(file =>
+    file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')
+  );
+  if (!files.length) {
+    showToast('⚠️ Pilih file PDF terlebih dahulu', '#ef4444');
+    return;
+  }
+
+  discardPendingResetUndo();
+  state.spreadsheetPdfBusy = true;
+  if (state.spreadsheetPdfUploadMode === 'replace') {
+    state.spreadsheetPdfEntries = [];
+    state.spreadsheetPdfDuplicatesSkipped = 0;
+  }
+  const seenResis = new Set(
+    state.spreadsheetPdfEntries.map(entry => entry.resi.trim().toLocaleUpperCase())
+  );
+  const dropzone = $('spreadsheetPdfDropzone');
+  const input = $('spreadsheetPdfFiles');
+  const errors = [];
+  let added = 0;
+  let duplicatesSkipped = 0;
+  let processedFiles = 0;
+  dropzone.classList.add('busy');
+  input.disabled = true;
+  $('resetBtn').disabled = true;
+  $('spreadsheetPdfErrors').hidden = true;
+  $('spreadsheetPdfErrors').innerHTML = '';
+  $('spreadsheetPdfStatus').textContent = '';
+  renderStructuredPdfUploadMode();
+  renderStructuredPdfReader();
+
+  try {
+    for (let index = 0; index < files.length; index++) {
+      const file = files[index];
+      const pageWarnings = [];
+      $('spreadsheetPdfStatus').textContent = `Membaca ${index + 1}/${files.length}: ${file.name}`;
+      try {
+        const extracted = await extractResisFromPdf(file, (pageNumber, pageCount, needsOcr, warning) => {
+          if (warning) {
+            pageWarnings.push(`Halaman ${pageNumber}: ${warning}`);
+            $('spreadsheetPdfStatus').textContent = `Peringatan ${file.name} — halaman ${pageNumber}`;
+            return;
+          }
+          $('spreadsheetPdfStatus').textContent = pageCount
+            ? `${needsOcr ? 'OCR' : 'Membaca'} ${index + 1}/${files.length}: ${file.name} — halaman ${pageNumber}/${pageCount}`
+            : `Memuat PDF ${index + 1}/${files.length}: ${file.name} (${formatPdfFileSize(file.size)})`;
+        });
+        processedFiles++;
+        if (pageWarnings.length) {
+          errors.push(summarizePdfPageWarnings(file.name, pageWarnings));
+        }
+        const fileEntries = extracted.filter(entry => {
+          const key = entry.resi.trim().toLocaleUpperCase();
+          if (seenResis.has(key)) {
+            duplicatesSkipped++;
+            return false;
+          }
+          seenResis.add(key);
+          return true;
+        });
+        state.spreadsheetPdfEntries.push(...fileEntries.map(entry => ({
+          ...entry,
+          fileName: file.name,
+        })));
+        added += fileEntries.length;
+      } catch (err) {
+        errors.push(`${file.name}: ${getFileErrorMessage(err)}`);
+      }
+    }
+
+    state.spreadsheetPdfDuplicatesSkipped += duplicatesSkipped;
+    const duplicateMessage = duplicatesSkipped
+      ? ` ${duplicatesSkipped} resi duplikat dilewati.`
+      : '';
+    $('spreadsheetPdfStatus').textContent = added
+      ? `${added} resi unik ditambahkan dari ${processedFiles} PDF.${duplicateMessage}`
+      : duplicatesSkipped
+        ? `Tidak ada resi baru.${duplicateMessage}`
+        : 'Tidak ada resi yang berhasil ditambahkan.';
+    if (errors.length) {
+      $('spreadsheetPdfErrors').innerHTML = `<strong>Peringatan pembacaan:</strong><ul>${
+        errors.map(message => `<li>${escapeHtml(message)}</li>`).join('')
+      }</ul>`;
+      $('spreadsheetPdfErrors').hidden = false;
+    }
+    if (added || duplicatesSkipped) {
+      showToast(`✅ Data tab 5 diperbarui: ${added} resi unik, ${duplicatesSkipped} duplikat dilewati`);
+    }
+  } finally {
+    state.spreadsheetPdfBusy = false;
+    dropzone.classList.remove('busy');
+    input.disabled = false;
+    $('resetBtn').disabled = state.pdfBusy;
+    renderStructuredPdfUploadMode();
+    renderStructuredPdfReader();
+  }
+}
+
+function downloadStructuredPdfSpreadsheet(bookType) {
+  const { entries } = getStructuredPdfViewData();
+  if (!entries.length) return;
+  if (!window.XLSX) {
+    showToast('⚠️ Library pembuat spreadsheet tidak berhasil dimuat.', '#ef4444');
+    return;
+  }
+
+  try {
+    const rows = [
+      STRUCTURED_PDF_COLUMNS.map(column => column.label),
+      ...entries.map(({ entry }) => STRUCTURED_PDF_COLUMNS.map(column =>
+        getStructuredPdfCell(entry, column.key)
+      )),
+    ];
+    const worksheet = XLSX.utils.aoa_to_sheet(rows);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Data Resi');
+    const data = XLSX.write(workbook, { bookType, type: 'array' });
+    const extension = bookType === 'ods' ? 'ods' : 'xlsx';
+    const mimeType = bookType === 'ods'
+      ? 'application/vnd.oasis.opendocument.spreadsheet'
+      : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    const url = URL.createObjectURL(new Blob([data], { type: mimeType }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `resi_pdf_rapi_${localDateKey()}.${extension}`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (err) {
+    showToast(`⚠️ Gagal membuat file spreadsheet: ${err.message}`, '#ef4444');
   }
 }
 
@@ -1614,6 +2266,7 @@ function renderPdfReader() {
     $('pdfListCaption').textContent = '';
     $('pdfList').innerHTML = '<div class="pdf-empty">Belum ada PDF yang dibaca hari ini.</div>';
     renderPdfServiceSplit();
+    renderPdfCourierSplit();
     return;
   }
 
@@ -1692,6 +2345,7 @@ function renderPdfReader() {
     state.pdfFocusResi = '';
   }
   renderPdfServiceSplit();
+  renderPdfCourierSplit();
 }
 
 function getPdfServiceViewData() {
@@ -1745,6 +2399,69 @@ function renderPdfServiceSplit() {
     : '<div class="pdf-empty">Tidak ada hasil yang cocok dengan kategori atau pencarian ini.</div>';
 }
 
+function getPdfCourierViewData() {
+  const counts = Object.fromEntries(PDF_COURIERS.map(courier => [courier.id, 0]));
+  const recognizedEntries = [];
+  let unknownCount = 0;
+  state.pdfEntries.forEach((entry, index) => {
+    if (Object.prototype.hasOwnProperty.call(counts, entry.courier)) {
+      counts[entry.courier]++;
+      recognizedEntries.push({ entry, index });
+    } else {
+      unknownCount++;
+    }
+  });
+
+  const needle = ($('pdfCourierSearch').value || '').trim().toLocaleLowerCase();
+  const entries = recognizedEntries.filter(({ entry }) => {
+    const matchesFilter = state.pdfCourierFilter === 'all'
+      || entry.courier === state.pdfCourierFilter;
+    const matchesSearch = !needle
+      || [entry.resi, entry.fileName].some(value => value.toLocaleLowerCase().includes(needle));
+    return matchesFilter && matchesSearch;
+  });
+  return { counts, entries, total: recognizedEntries.length, unknownCount };
+}
+
+function renderPdfCourierSplit() {
+  const { counts, entries, total, unknownCount } = getPdfCourierViewData();
+  const statCard = (filter, number, label, detail = '') => `
+    <button class="stat stat-filter ${state.pdfCourierFilter === filter ? 'active' : ''}"
+      type="button" data-pdf-courier-filter="${filter}" aria-pressed="${state.pdfCourierFilter === filter}">
+      <div class="num">${number}</div><div class="lbl">${label}</div>
+      ${detail ? `<div class="sub-lbl">${detail}</div>` : ''}
+    </button>`;
+  $('pdfCourierStats').innerHTML = [
+    statCard('all', total, 'Total Resi Terdaftar', 'setiap resi unik dihitung satu kali'),
+    ...PDF_COURIERS.map(courier =>
+      statCard(courier.id, counts[courier.id], courier.label)
+    ),
+  ].join('');
+  $('pdfCourierUnknown').textContent = !state.pdfEntries.length
+    ? 'Belum ada resi PDF yang diproses.'
+    : unknownCount
+      ? `${unknownCount} resi belum cocok dengan ekspedisi terdaftar dan tidak dimasukkan ke kategori.`
+      : 'Semua resi yang terbaca cocok dengan ekspedisi terdaftar.';
+  $('pdfCourierCaption').textContent = `${entries.length} dari ${total} resi terdaftar ditampilkan`;
+  $('copyPdfCourierList').disabled = entries.length === 0;
+  $('downloadPdfCourierList').disabled = entries.length === 0;
+
+  $('pdfCourierList').innerHTML = entries.length
+    ? `<table class="pdf-table"><thead><tr>
+        <th>No.</th><th>Ekspedisi</th><th>Nomor resi</th><th>PDF sumber</th>
+      </tr></thead><tbody>${entries.map(({ entry }, index) => {
+        const courier = PDF_COURIERS.find(item => item.id === entry.courier);
+        return `<tr><td>${index + 1}</td><td>${courier.label}</td>
+          <td class="pdf-tracking">${escapeHtml(entry.resi)}</td>
+          <td class="pdf-source">${escapeHtml(entry.fileName)}</td></tr>`;
+      }).join('')}</tbody></table>`
+    : `<div class="pdf-empty">${
+        total
+          ? 'Tidak ada hasil yang cocok dengan kategori atau pencarian ini.'
+          : 'Belum ada resi dari ekspedisi terdaftar.'
+      }</div>`;
+}
+
 function deletePdfEntry(index) {
   if (!Number.isInteger(index) || index < 0 || index >= state.pdfEntries.length) return;
   discardPendingResetUndo();
@@ -1762,7 +2479,7 @@ function setupPdfReader() {
   pdfjsLib.GlobalWorkerOptions.workerSrc =
     new URL('assets/pdfjs/pdf.worker.min.js', document.baseURI).toString();
   const input = $('pdfFiles');
-  const dropzones = [$('pdfDropzone'), $('servicePdfDropzone')];
+  const dropzones = [$('pdfDropzone'), $('servicePdfDropzone'), $('courierPdfDropzone')];
   document.querySelectorAll('[data-pdf-upload-mode]').forEach(button => {
     button.addEventListener('click', () => {
       if (state.pdfBusy) return;
@@ -1786,6 +2503,13 @@ function setupPdfReader() {
     renderPdfServiceSplit();
   });
   $('pdfServiceSearch').addEventListener('input', renderPdfServiceSplit);
+  $('pdfCourierStats').addEventListener('click', event => {
+    const card = event.target.closest('[data-pdf-courier-filter]');
+    if (!card) return;
+    state.pdfCourierFilter = card.dataset.pdfCourierFilter;
+    renderPdfCourierSplit();
+  });
+  $('pdfCourierSearch').addEventListener('input', renderPdfCourierSplit);
   $('pdfList').addEventListener('click', event => {
     const deleteButton = event.target.closest('[data-pdf-delete]');
     if (deleteButton) {
@@ -1884,6 +2608,44 @@ function setupPdfReader() {
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
+  $('copyPdfCourierList').addEventListener('click', async () => {
+    const { entries } = getPdfCourierViewData();
+    if (!entries.length) return;
+    const text = entries.map(({ entry }) => entry.resi).join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      textarea.remove();
+    }
+    showToast(`✅ ${entries.length} resi tersalin`);
+  });
+  $('downloadPdfCourierList').addEventListener('click', () => {
+    const { entries } = getPdfCourierViewData();
+    if (!entries.length) return;
+    const rows = [['No.', 'Ekspedisi', 'Nomor resi', 'PDF sumber'],
+      ...entries.map(({ entry }, index) => [
+        index + 1,
+        PDF_COURIERS.find(courier => courier.id === entry.courier).label,
+        entry.resi,
+        entry.fileName,
+      ])];
+    const csv = rows.map(row =>
+      row.map(value => `"${String(value).replace(/"/g, '""')}"`).join(',')
+    ).join('\n');
+    const url = URL.createObjectURL(new Blob(['\ufeff' + csv], {
+      type: 'text/csv;charset=utf-8',
+    }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `resi_ekspedisi_${state.pdfCourierFilter}_${state.pdfDate}.csv`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
   $('clearPdfList').addEventListener('click', () => {
     if (!confirm('Hapus semua hasil baca PDF untuk hari ini?')) return;
     discardPendingResetUndo();
@@ -1892,8 +2654,10 @@ function setupPdfReader() {
     state.pdfFilter = 'all';
     state.pdfFocusResi = '';
     state.pdfServiceFilter = 'all';
+    state.pdfCourierFilter = 'all';
     $('pdfSearch').value = '';
     $('pdfServiceSearch').value = '';
+    $('pdfCourierSearch').value = '';
     $('pdfErrors').hidden = true;
     $('pdfErrors').innerHTML = '';
     $('pdfStatus').textContent = '';
@@ -1905,13 +2669,19 @@ function setupTabs() {
   const checkerTab = $('checkerTab');
   const pdfTab = $('pdfTab');
   const serviceTab = $('serviceTab');
+  const spreadsheetTab = $('spreadsheetTab');
   const checkerView = $('checkerView');
   const pdfView = $('pdfView');
   const serviceView = $('serviceView');
+  const spreadsheetView = $('spreadsheetView');
+  const courierTab = $('courierTab');
+  const courierView = $('courierView');
   const tabs = [
     { button: checkerTab, view: checkerView },
     { button: pdfTab, view: pdfView },
     { button: serviceTab, view: serviceView },
+    { button: courierTab, view: courierView },
+    { button: spreadsheetTab, view: spreadsheetView },
   ];
   const selectTab = selectedTab => {
     tabs.forEach(({ button, view }) => {
@@ -1958,6 +2728,11 @@ function captureResetSnapshot() {
       pdfFilter: state.pdfFilter,
       pdfFocusResi: state.pdfFocusResi,
       pdfServiceFilter: state.pdfServiceFilter,
+      pdfCourierFilter: state.pdfCourierFilter,
+      spreadsheetPdfEntries: state.spreadsheetPdfEntries.map(entry => ({ ...entry })),
+      spreadsheetPdfDuplicatesSkipped: state.spreadsheetPdfDuplicatesSkipped,
+      spreadsheetPdfBusy: false,
+      spreadsheetPdfUploadMode: state.spreadsheetPdfUploadMode,
     },
     notepadText: els.notepadText.value,
     extractMode: els.extractMode.value,
@@ -1966,9 +2741,14 @@ function captureResetSnapshot() {
     skippedDetailsOpen: els.skippedDetails.open,
     pdfSearch: $('pdfSearch').value,
     pdfServiceSearch: $('pdfServiceSearch').value,
+    pdfCourierSearch: $('pdfCourierSearch').value,
+    spreadsheetPdfSearch: $('spreadsheetPdfSearch').value,
     pdfStatus: $('pdfStatus').textContent,
     pdfErrorsHtml: $('pdfErrors').innerHTML,
     pdfErrorsHidden: $('pdfErrors').hidden,
+    spreadsheetPdfStatus: $('spreadsheetPdfStatus').textContent,
+    spreadsheetPdfErrorsHtml: $('spreadsheetPdfErrors').innerHTML,
+    spreadsheetPdfErrorsHidden: $('spreadsheetPdfErrors').hidden,
     activeTabId: activeTab ? activeTab.id : 'checkerTab',
   };
 }
@@ -1983,9 +2763,15 @@ function restoreResetSnapshot(snapshot) {
   $('pdfFiles').value = '';
   $('pdfSearch').value = snapshot.pdfSearch;
   $('pdfServiceSearch').value = snapshot.pdfServiceSearch;
+  $('pdfCourierSearch').value = snapshot.pdfCourierSearch;
+  $('spreadsheetPdfSearch').value = snapshot.spreadsheetPdfSearch;
   $('pdfStatus').textContent = snapshot.pdfStatus;
   $('pdfErrors').innerHTML = snapshot.pdfErrorsHtml;
   $('pdfErrors').hidden = snapshot.pdfErrorsHidden;
+  $('spreadsheetPdfStatus').textContent = snapshot.spreadsheetPdfStatus;
+  $('spreadsheetPdfErrors').innerHTML = snapshot.spreadsheetPdfErrorsHtml;
+  $('spreadsheetPdfErrors').hidden = snapshot.spreadsheetPdfErrorsHidden;
+  $('spreadsheetPdfFiles').value = '';
 
   updateNotepadFromText();
   els.skippedDetails.open = snapshot.skippedDetailsOpen;
@@ -1994,12 +2780,18 @@ function restoreResetSnapshot(snapshot) {
   if (state.results) renderResults(false);
   renderPdfUploadMode();
   renderPdfReader();
+  renderStructuredPdfUploadMode();
+  renderStructuredPdfReader();
   updateCompareButton();
   const activeTab = $(snapshot.activeTabId);
   if (activeTab) activeTab.click();
 }
 
 $('resetBtn').addEventListener('click', () => {
+  if (els.txtFile.disabled || state.pdfBusy || state.spreadsheetPdfBusy) {
+    showToast('⚠️ Tunggu hingga pembacaan file selesai sebelum reset.', '#ef4444');
+    return;
+  }
   if (!confirm('Reset semua data?')) return;
   discardPendingResetUndo();
   const snapshot = captureResetSnapshot();
@@ -2023,13 +2815,17 @@ $('resetBtn').addEventListener('click', () => {
   state.pdfFilter = 'all';
   state.pdfFocusResi = '';
   state.pdfServiceFilter = 'all';
+  state.pdfCourierFilter = 'all';
+  state.spreadsheetPdfEntries = [];
+  state.spreadsheetPdfDuplicatesSkipped = 0;
+  state.spreadsheetPdfUploadMode = 'replace';
 
   els.notepadCount.textContent = '0 resi terdeteksi';
   els.notepadCount.classList.remove('has');
   els.skippedDetails.style.display = 'none';
   els.skippedDetails.open = false;
   els.skippedList.textContent = '';
-  els.txtDropzone.innerHTML = '<span>📄 Drag & drop TXT/CSV/Excel di sini, atau klik</span>';
+  els.txtDropzone.innerHTML = '<span>📄 Drag & drop TXT/CSV/spreadsheet/PDF di sini, atau klik</span>';
   els.txtDropzone.classList.remove('has-file');
 
   renderExcelState();
@@ -2037,9 +2833,15 @@ $('resetBtn').addEventListener('click', () => {
   els.extractMode.value = 'auto';
   $('pdfSearch').value = '';
   $('pdfServiceSearch').value = '';
+  $('pdfCourierSearch').value = '';
   $('pdfErrors').hidden = true;
   $('pdfErrors').innerHTML = '';
   $('pdfStatus').textContent = '';
+  $('spreadsheetPdfSearch').value = '';
+  $('spreadsheetPdfFiles').value = '';
+  $('spreadsheetPdfStatus').textContent = '';
+  $('spreadsheetPdfErrors').hidden = true;
+  $('spreadsheetPdfErrors').innerHTML = '';
   try {
     localStorage.removeItem(LEGACY_PDF_HISTORY_KEY);
   } catch (err) {
@@ -2049,6 +2851,8 @@ $('resetBtn').addEventListener('click', () => {
   updateNotepadFromText();
   renderPdfUploadMode();
   renderPdfReader();
+  renderStructuredPdfUploadMode();
+  renderStructuredPdfReader();
   updateCompareButton();
   pendingResetUndoSnapshot = snapshot;
   pendingResetUndoToast = showToast('Semua data direset.', null, {
@@ -2090,6 +2894,7 @@ setupExcelDropzone();
 setupTxtDropzone();
 setupTabs();
 setupPdfReader();
+setupStructuredPdfTab();
 initPdfReader();
 updateNotepadFromText();
 </script>
