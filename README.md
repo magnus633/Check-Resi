@@ -20,6 +20,7 @@ Aplikasi web ringan berbasis browser (*client-side*) untuk mempercepat proses pe
    - Menggunakan teks PDF yang bisa diseleksi tanpa OCR jika sudah memadai; OCR dicoba untuk halaman minim teks atau saat resi belum terdeteksi.
    - Ukuran render OCR dibatasi untuk mengurangi beban pada PDF besar; PDF hasil scan penuh tetap membutuhkan OCR per halaman.
    - Worker OCR dimuat langsung dari aset lokal agar dapat berjalan saat aplikasi dibuka dari file lokal.
+   - Halaman yang memerlukan OCR diproses dengan pool 2–4 worker, pemindaian cepat lalu retry jika resi belum terdeteksi atau confidence rendah; status dibatasi agar UI tetap responsif.
    - Jika OCR atau pembacaan satu halaman gagal, halaman lain tetap diproses dan peringatannya ditampilkan.
    - Otomatis melewati nomor resi duplikat (*deduplication*) dengan mode **Ganti daftar** atau **Tambah ke daftar**.
 3. **Pisah Kilat / Biasa**
@@ -27,6 +28,7 @@ Aplikasi web ringan berbasis browser (*client-side*) untuk mempercepat proses pe
    - Mendukung pencarian cepat dan ekspor hasil ke clipboard (*Copy resi*) maupun file **CSV**.
 4. **Pisah per Ekspedisi**
    - Mengelompokkan resi unik ke 18 ekspedisi terdaftar, seperti JNE, J&T, SiCepat, SPX, GoSend, dan lainnya.
+   - Prefix tiap nomor resi dipakai lebih dulu; teks ekspedisi di sekitar nomor hanya menjadi fallback.
    - Hanya resi yang ekspedisinya dikenali masuk ke total dan kategori; sisanya ditampilkan sebagai belum dikenali.
    - Kategori bisa dicari, disalin, atau diunduh sebagai **CSV**.
 5. **PDF ke Spreadsheet**

@@ -1448,17 +1448,17 @@ function downloadList(key) {
 const LEGACY_PDF_HISTORY_KEY = 'cekresi-pdf-reader-today';
 const PDF_COURIERS = [
   { id: 'jne-express', label: 'JNE Express', text: /\bJNE(?:\s+EXPRESS)?\b/i, tracking: /^JNE/i },
-  { id: 'jnt-express', label: 'J&T Express', text: /\bJ\s+AND\s+T(?:\s+EXPRESS)?\b|\bJNT\s+EXPRESS\b/i, tracking: /^(?:JX|JT(?!C|R))/i },
-  { id: 'sicepat', label: 'SiCepat Ekspres', text: /\bSI\s*CEPAT(?:\s+EKSPRES|EXPRESS)?\b/i, tracking: /^SICEPAT/i },
-  { id: 'pos-indonesia', label: 'Pos Indonesia', text: /\bPOS\s+INDONESIA\b/i, tracking: /^POS/i },
+  { id: 'jnt-express', label: 'J&T Express', text: /\bJ\s+AND\s+T(?:\s+EXPRESS)?\b|\bJNT\s+EXPRESS\b/i, tracking: /^(?:JX|JP|JT(?!C|R))/i },
+  { id: 'sicepat', label: 'SiCepat Ekspres', text: /\bSI\s*CEPAT(?:\s+EKSPRES|EXPRESS)?\b/i, tracking: /^(?:SICEPAT|SOC[A-Z0-9]{6,})/i },
+  { id: 'pos-indonesia', label: 'Pos Indonesia', text: /\bPOS\s+(?:INDONESIA|AJA)\b/i, tracking: /^POS/i },
   { id: 'tiki', label: 'TIKI', text: /\bTIKI\b/i, tracking: /^TIKI/i },
-  { id: 'anteraja', label: 'Anteraja', text: /\bANTERAJA\b/i, tracking: /^ANTERAJA/i },
-  { id: 'ninja-xpress', label: 'Ninja Xpress', text: /\bNINJA(?:\s+XPRESS)?\b/i, tracking: /^NINJA/i },
+  { id: 'anteraja', label: 'Anteraja', text: /\bANTERAJA\b/i, tracking: /^(?:ANTERAJA|1000\d{8,})/i },
+  { id: 'ninja-xpress', label: 'Ninja Xpress', text: /\bNINJA(?:\s+(?:XPRESS|VAN))?\b/i, tracking: /^NINJA/i },
   { id: 'lion-parcel', label: 'Lion Parcel', text: /\bLION\s+PARCEL\b/i, tracking: /^LION/i },
   { id: 'sapx-express', label: 'SAPX Express', text: /\bSAPX?(?:\s+EXPRESS)?\b/i, tracking: /^SAP/i },
-  { id: 'wahana', label: 'Wahana', text: /\bWAHANA\b/i, tracking: /^WAHANA/i },
+  { id: 'wahana', label: 'Wahana', text: /\bWAHANA\s+(?:PRESTASI|EXPRESS)\b/i, tracking: /^WAHANA/i },
   { id: 'paxel', label: 'Paxel', text: /\bPAXEL\b/i, tracking: /^PAX/i },
-  { id: 'spx-express', label: 'SPX Express', text: /\bSPX(?:\s+EXPRESS)?\b|\bSHOPEE\s+EXPRESS\b/i, tracking: /^SPX/i },
+  { id: 'spx-express', label: 'SPX Express', text: /\bSPX(?:\s+EXPRESS)?\b|\bSHOPEE\s+(?:X|EX)PRESS\b/i, tracking: /^SPX/i },
   { id: 'gosend', label: 'GoSend', text: /\bGO\s*SEND\b/i, tracking: /^GOSEND/i },
   { id: 'grabexpress', label: 'GrabExpress', text: /\bGRAB\s*EXPRESS\b/i, tracking: /^GRAB/i },
   { id: 'maxim', label: 'Maxim', text: /\bMAXIM\b/i, tracking: /^MAXIM/i },
@@ -1536,119 +1536,218 @@ async function createPdfOcrWorker() {
   });
 }
 
-async function extractPdfPageTextWithOcr(page, worker) {
+function getPdfOcrConcurrency() {
+  return Math.min(4, Math.max(2, (navigator.hardwareConcurrency || 2) - 1));
+}
+
+async function createFastOcrPool(createWorkerFn) {
+  const scheduler = Tesseract.createScheduler();
+  try {
+    for (let index = 0; index < getPdfOcrConcurrency(); index++) {
+      scheduler.addWorker(await createWorkerFn());
+    }
+    return scheduler;
+  } catch (error) {
+    try {
+      await scheduler.terminate();
+    } catch (cleanupError) {
+      throw new Error(
+        `OCR worker gagal dibuat: ${getFileErrorMessage(error)}; `
+        + `pembersihan worker gagal: ${getFileErrorMessage(cleanupError)}`,
+      );
+    }
+    throw error;
+  }
+}
+
+function createThrottledPdfProgressReporter(onPageProgress, intervalMs = 200) {
+  let lastUpdate = 0;
+  return (...args) => {
+    const [pageNumber, pageCount, , warning] = args;
+    const now = performance.now();
+    if (warning || pageNumber === 0 || pageNumber === pageCount || now - lastUpdate >= intervalMs) {
+      lastUpdate = now;
+      onPageProgress(...args);
+    }
+  };
+}
+
+function releaseCanvas(canvas) {
+  if (!canvas) return;
+  canvas.width = 0;
+  canvas.height = 0;
+}
+
+async function renderPageForOcr(page, requestedScale) {
   const maxDimension = 2800;
-  const preferredScale = 1.5;
-  const initialViewport = page.getViewport({ scale: preferredScale });
+  let viewport = page.getViewport({ scale: requestedScale });
+  const initialViewport = viewport;
   const largestDimension = Math.max(initialViewport.width, initialViewport.height);
-  const scale = largestDimension > maxDimension
-    ? preferredScale * maxDimension / largestDimension
-    : preferredScale;
-  const viewport = scale === preferredScale
-    ? initialViewport
-    : page.getViewport({ scale });
+  if (largestDimension > maxDimension) {
+    viewport = page.getViewport({ scale: requestedScale * maxDimension / largestDimension });
+  }
   const canvas = document.createElement('canvas');
   canvas.width = Math.ceil(viewport.width);
   canvas.height = Math.ceil(viewport.height);
 
   try {
-    const canvasContext = canvas.getContext('2d');
+    const canvasContext = canvas.getContext('2d', { willReadFrequently: true });
     if (!canvasContext) throw new Error('Browser tidak bisa menyiapkan kanvas untuk OCR.');
     await page.render({ canvasContext, viewport }).promise;
-    const result = await worker.recognize(canvas);
-    return result.data.text;
+    const image = canvasContext.getImageData(0, 0, canvas.width, canvas.height);
+    const pixels = image.data;
+    for (let index = 0; index < pixels.length; index += 4) {
+      const gray = pixels[index] * 0.299
+        + pixels[index + 1] * 0.587
+        + pixels[index + 2] * 0.114;
+      const contrast = gray > 175 ? 255 : gray < 105 ? 0 : (gray - 105) * 3.6;
+      pixels[index] = contrast;
+      pixels[index + 1] = contrast;
+      pixels[index + 2] = contrast;
+    }
+    canvasContext.putImageData(image, 0, 0);
+    return canvas;
+  } catch (error) {
+    releaseCanvas(canvas);
+    throw error;
+  }
+}
+
+async function recognizePageSmart(page, scheduler, extractResiFn) {
+  let canvas = await renderPageForOcr(page, 1.5);
+  let best;
+  try {
+    const first = await scheduler.addJob('recognize', canvas, {
+      tessedit_pageseg_mode: Tesseract.PSM.SPARSE_TEXT,
+    });
+    const firstText = first && first.data && first.data.text || '';
+    best = {
+      text: firstText,
+      confidence: Number(first && first.data && first.data.confidence || 0),
+    };
   } finally {
-    canvas.width = 0;
-    canvas.height = 0;
+    releaseCanvas(canvas);
+  }
+
+  const firstResis = extractResiFn(best.text);
+  if (firstResis.length > 0 && best.confidence >= 60) return best;
+
+  canvas = await renderPageForOcr(page, 2.2);
+  try {
+    const retry = await scheduler.addJob('recognize', canvas, {
+      tessedit_pageseg_mode: Tesseract.PSM.AUTO,
+    });
+    const retryText = retry && retry.data && retry.data.text || '';
+    const second = {
+      text: retryText,
+      confidence: Number(retry && retry.data && retry.data.confidence || 0),
+    };
+    const secondResis = extractResiFn(second.text);
+    if (secondResis.length > firstResis.length
+      || (secondResis.length === firstResis.length && second.confidence > best.confidence)) {
+      return second;
+    }
+    return best;
+  } finally {
+    releaseCanvas(canvas);
   }
 }
 
 async function extractResisFromPdf(file, onPageProgress = () => {}) {
   if (!window.pdfjsLib) throw new Error('Library pembaca PDF tidak berhasil dimuat.');
-  onPageProgress(0, 0, false);
+  const reportProgress = createThrottledPdfProgressReporter(onPageProgress, 200);
+  reportProgress(0, 0, false);
   const buffer = await file.arrayBuffer();
   const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buffer) }).promise;
   const entries = [];
-  let ocrWorker = null;
-  let ocrUnavailableMessage = '';
+  let ocrScheduler = null;
+  let ocrSchedulerPromise = null;
+  const getOcrScheduler = () => {
+    if (!ocrSchedulerPromise) {
+      ocrSchedulerPromise = createFastOcrPool(createPdfOcrWorker).then(scheduler => {
+        ocrScheduler = scheduler;
+        return scheduler;
+      });
+    }
+    return ocrSchedulerPromise;
+  };
+
+  const processPage = async pageNumber => {
+    let page = null;
+    const pageEntries = [];
+    try {
+      page = await pdf.getPage(pageNumber);
+      const content = await page.getTextContent();
+      let pageText = content.items
+        .map(item => item.str || '')
+        .filter(Boolean)
+        .join('\n');
+
+      let pageResis = extractPdfResis(pageText);
+      const needsOcr = pageText.trim().length < 160 || !pageResis.length;
+      reportProgress(pageNumber, pdf.numPages, needsOcr);
+      if (needsOcr) {
+        try {
+          const scheduler = await getOcrScheduler();
+          const result = await recognizePageSmart(page, scheduler, extractPdfResis);
+          const ocrText = result.text.replace(/\bSPX1D(?=[A-Z0-9]{8,}\b)/gi, 'SPXID');
+          pageText = `${pageText}\n${ocrText}`;
+          pageResis = extractPdfResis(pageText);
+        } catch (error) {
+          reportProgress(pageNumber, pdf.numPages, false,
+            `OCR halaman gagal: ${getFileErrorMessage(error)}`);
+        }
+      }
+
+      const completeSpXResis = new Set(
+        pageResis
+          .filter(resi => /^SPXID\d{11}C$/i.test(resi))
+          .map(resi => resi.slice(0, -1))
+      );
+      const uniquePageResis = pageResis.filter(resi => !completeSpXResis.has(resi));
+      const serviceType = classifyPdfService(pageText);
+      const labelFields = extractPdfLabelFields(pageText);
+      pageEntries.push(...uniquePageResis.map(resi => ({
+        resi,
+        serviceType,
+        courier: classifyPdfCourier(pageText, resi),
+        ...labelFields,
+      })));
+    } catch (error) {
+      reportProgress(pageNumber, pdf.numPages, false,
+        `Halaman gagal dibaca: ${getFileErrorMessage(error)}`);
+    } finally {
+      if (page) {
+        try {
+          page.cleanup();
+        } catch (error) {
+          reportProgress(pageNumber, pdf.numPages, false,
+            `Pembersihan halaman gagal: ${getFileErrorMessage(error)}`);
+        }
+      }
+    }
+    return pageEntries;
+  };
+
   try {
-    for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
-      let page = null;
-      try {
-        page = await pdf.getPage(pageNumber);
-        const content = await page.getTextContent();
-        let pageText = content.items
-          .map(item => item.str || '')
-          .filter(Boolean)
-          .join('\n');
-
-        let pageResis = extractPdfResis(pageText);
-        const needsOcr = pageText.trim().length < 160 || !pageResis.length;
-        onPageProgress(pageNumber, pdf.numPages, needsOcr);
-        if (needsOcr) {
-          if (!ocrWorker && !ocrUnavailableMessage) {
-            try {
-              ocrWorker = await createPdfOcrWorker();
-            } catch (error) {
-              ocrUnavailableMessage = getFileErrorMessage(error);
-            }
-          }
-          if (ocrUnavailableMessage) {
-            onPageProgress(pageNumber, pdf.numPages, false,
-              `Worker OCR tidak tersedia: ${ocrUnavailableMessage}`);
-          } else {
-            try {
-              const ocrText = (await extractPdfPageTextWithOcr(page, ocrWorker))
-                .replace(/\bSPX1D(?=[A-Z0-9]{8,}\b)/gi, 'SPXID');
-              pageText = `${pageText}\n${ocrText}`;
-              pageResis = extractPdfResis(pageText);
-            } catch (error) {
-              onPageProgress(pageNumber, pdf.numPages, false,
-                `OCR halaman gagal: ${getFileErrorMessage(error)}`);
-            }
-          }
-        }
-
-        const serviceType = classifyPdfService(pageText);
-        const completeSpXResis = new Set(
-          pageResis
-            .filter(resi => /^SPXID\d{11}C$/i.test(resi))
-            .map(resi => resi.slice(0, -1))
-        );
-        const uniquePageResis = pageResis.filter(resi => !completeSpXResis.has(resi));
-        const courier = classifyPdfCourier(pageText, uniquePageResis);
-        const labelFields = extractPdfLabelFields(pageText);
-        entries.push(...uniquePageResis.map(resi => ({
-          resi,
-          serviceType,
-          courier,
-          ...labelFields,
-        })));
-      } catch (error) {
-        onPageProgress(pageNumber, pdf.numPages, false,
-          `Halaman gagal dibaca: ${getFileErrorMessage(error)}`);
-      } finally {
-        if (page) {
-          try {
-            page.cleanup();
-          } catch (error) {
-            onPageProgress(pageNumber, pdf.numPages, false,
-              `Pembersihan halaman gagal: ${getFileErrorMessage(error)}`);
-          }
-        }
-      }
-
-      if (pageNumber % 10 === 0) {
-        await new Promise(resolve => setTimeout(resolve, 0));
-      }
+    const concurrency = getPdfOcrConcurrency();
+    for (let firstPage = 1; firstPage <= pdf.numPages; firstPage += concurrency) {
+      const lastPage = Math.min(pdf.numPages, firstPage + concurrency - 1);
+      const pageResults = await Promise.all(
+        Array.from({ length: lastPage - firstPage + 1 }, (_, index) =>
+          processPage(firstPage + index)
+        )
+      );
+      pageResults.forEach(pageEntries => entries.push(...pageEntries));
+      await new Promise(resolve => setTimeout(resolve, 0));
     }
   } finally {
     try {
-      if (ocrWorker) {
+      if (ocrScheduler) {
         try {
-          await ocrWorker.terminate();
+          await ocrScheduler.terminate();
         } catch (error) {
-          onPageProgress(pdf.numPages, pdf.numPages, false,
+          reportProgress(pdf.numPages, pdf.numPages, false,
             `Pembersihan worker OCR gagal: ${getFileErrorMessage(error)}`);
         }
       }
@@ -1656,7 +1755,7 @@ async function extractResisFromPdf(file, onPageProgress = () => {}) {
       try {
         await pdf.destroy();
       } catch (error) {
-        onPageProgress(pdf.numPages, pdf.numPages, false,
+        reportProgress(pdf.numPages, pdf.numPages, false,
           `Pembersihan PDF gagal: ${getFileErrorMessage(error)}`);
       }
     }
@@ -1784,21 +1883,29 @@ function extractPdfLabelFields(text) {
   };
 }
 
-function classifyPdfCourier(text, resis) {
-  const normalizedText = text.toLocaleUpperCase().replace(/&/g, ' AND ');
+function classifyPdfCourier(text, resi) {
+  const normalizedResi = String(resi || '').toLocaleUpperCase().replace(/\s+/g, '');
+  const prefixMatch = PDF_COURIERS.find(courier => courier.tracking.test(normalizedResi));
+  if (prefixMatch) return prefixMatch.id;
+
+  const normalizedText = String(text || '').toLocaleUpperCase().replace(/&/g, ' AND ');
+  const trackingIndex = normalizedResi
+    ? normalizedText.indexOf(normalizedResi)
+    : -1;
+  const scopedText = trackingIndex >= 0
+    ? normalizedText.slice(
+      Math.max(0, trackingIndex - 220),
+      trackingIndex + normalizedResi.length + 220,
+    )
+    : normalizedText.slice(0, 350);
   const jntCargo = PDF_COURIERS.find(courier => courier.id === 'jnt-cargo');
   const jneTrucking = PDF_COURIERS.find(courier => courier.id === 'jne-trucking');
-  if (jntCargo.text.test(normalizedText)) return jntCargo.id;
-  if (jneTrucking.text.test(normalizedText)) return jneTrucking.id;
+  if (jntCargo.text.test(scopedText)) return jntCargo.id;
+  if (jneTrucking.text.test(scopedText)) return jneTrucking.id;
 
-  const textMatches = PDF_COURIERS.filter(courier => courier.text.test(normalizedText));
+  const textMatches = PDF_COURIERS.filter(courier => courier.text.test(scopedText));
   if (textMatches.length === 1) return textMatches[0].id;
-  if (textMatches.length > 1) return null;
-
-  const trackingMatches = PDF_COURIERS.filter(courier =>
-    resis.some(resi => courier.tracking.test(resi))
-  );
-  return trackingMatches.length === 1 ? trackingMatches[0].id : null;
+  return null;
 }
 
 function getPdfServiceType(entry) {
